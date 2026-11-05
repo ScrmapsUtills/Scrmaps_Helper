@@ -1,9 +1,7 @@
 """Build Setup from a verified, already-installed offline Windows runtime."""
 from __future__ import annotations
 import argparse
-import hashlib
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -40,7 +38,7 @@ def main():
     write_manifest(stage)
     output=ROOT/'release'/'windows'/f'SCRMapsHelper_Setup_{APP_VERSION}.exe'
     output.parent.mkdir(parents=True,exist_ok=True)
-    subprocess.run([str(args.makensis.resolve()),'/V3','/DPAYLOAD='+str(stage),'/DOUTPUT='+str(output),str(ROOT/'installer.nsi')],check=True,cwd=ROOT)
+    subprocess.run([str(args.makensis.resolve()),'/V3','/INPUTCHARSET','UTF8','/DPAYLOAD='+str(stage),'/DOUTPUT='+str(output),str(ROOT/'installer.nsi')],check=True,cwd=ROOT)
     (output.parent/'SHA256SUMS-Windows.txt').write_text(digest(output)+'  '+output.name+'\n',encoding='ascii')
     shutil.copy2(stage/'SCRMapsHelper_Source.zip',output.parent/'SCRMapsHelper_Source.zip')
     print('Created:',output,flush=True)
