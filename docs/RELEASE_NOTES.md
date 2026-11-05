@@ -1,3 +1,21 @@
+# SCRMaps Helper 1.5.0
+
+- Windows Setup, Apple Silicon Mac 및 Intel Mac용 DMG를 제공합니다. Python·OCR·내장 브라우저가 포함됩니다.
+- 시작 시 새 정식 버전을 자동 확인합니다. 설치 버튼으로 다운로드·검증·설치·재시작하며 게임 중 강제 재시작하지 않습니다.
+- 다운로드 파일의 SHA-256과 크기를 확인합니다. 설정·세이브 기록·로그인 데이터는 유지합니다.
+- 코드 뒤 Enter 2회는 선택 옵션이며 기본은 꺼짐입니다. 입력 속도와 게임 위 전송 진행 표시를 선택할 수 있습니다.
+- 스타에 실제로 남은 코드 앞부분을 지정하면 나머지만 이어 입력합니다. 전송 수는 게임 수신 확인이나 렉 자동 감지가 아닙니다.
+
+| 파일 | 대상 |
+| --- | --- |
+| `SCRMapsHelper_Setup_1.5.0.exe` | Windows 10/11 x64 |
+| `SCRMapsHelper_1.5.0_macOS_arm64.dmg` | Apple Silicon Mac |
+| `SCRMapsHelper_1.5.0_macOS_x86_64.dmg` | Intel Mac |
+
+Mac은 앱을 Applications로 옮겨 실행하고 입력 모니터링·손쉬운 사용 권한을 허용하세요. Apple Developer ID 서명·공증은 포함되지 않습니다. 자체 OCR/브라우저 검사는 실제 게임 입력과 계정 로그인 검증을 대신하지 않습니다.
+
+---
+
 1.4.9 — 사이트의 묶음 세이브 코드 표시 지원
 
 - SCRMaps 전용 .hud-code / .hud-code-group 표시 읽기.

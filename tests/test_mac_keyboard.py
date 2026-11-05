@@ -16,7 +16,7 @@ class MacTests(unittest.TestCase):
         return keyboard
 
     def test_code_maps_to_apple_physical_keys_with_two_returns(self):
-        self.assertEqual([SCAN_TO_MAC[s] for s,_ in scan_plan('ABCDE2345')],
+        self.assertEqual([SCAN_TO_MAC[s] for s,_ in scan_plan('ABCDE2345',enter_twice=True)],
                          [0,11,8,2,14,19,20,21,23,36,36])
         for char in 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789':
             self.assertIn(scan_plan(char*5)[0][0],SCAN_TO_MAC)

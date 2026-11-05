@@ -23,7 +23,10 @@ class OfflineBuildTests(unittest.TestCase):
         for name in ('../outside','/absolute','C:/absolute','inside/../../outside','bad\\name'):
             with self.subTest(name=name),tempfile.TemporaryDirectory() as folder:
                 root=Path(folder);archive=root/'bad.zip'
-                with zipfile.ZipFile(archive,'w') as z:z.writestr(name,b'bad')
+                # Windows ZipInfo normalizes backslashes in its constructor.
+                # Preserve the raw unsafe member name to exercise the reader.
+                info=zipfile.ZipInfo(name);info.filename=name
+                with zipfile.ZipFile(archive,'w') as z:z.writestr(info,b'bad')
                 with self.assertRaises(ValueError):safe_extract(archive,root/'out')
                 self.assertFalse((root/'outside').exists())
 

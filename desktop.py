@@ -11,11 +11,12 @@ from worker import Worker
 from web_gateway import fetch_maps
 from browser_panel import BrowserPanel,BrowserBridge
 from embedded_gateway import EmbeddedGateway
-from key_sender import CodeTyper,HotkeyMonitor,make_keyboard
+from key_sender import CodeTyper,HotkeyMonitor,make_keyboard,typing_options,TYPING_SPEEDS
 from theme import STYLE
+from updater import UpdateClient,launch_installer
 
 AUTO='자동 인식 · 사진에서 맵 찾기'
-DEFAULTS={'folder':'','project':'','auto_map':True,'nickname':'','auto':True,'auto_submit_policy':1,'recursive':True,'maps':[]}
+DEFAULTS={'folder':'','project':'','auto_map':True,'nickname':'','auto':True,'auto_submit_policy':1,'recursive':True,'maps':[], 'typing_enter_twice':False,'typing_speed':'slow','typing_overlay':False,'auto_update_check':True}
 
 LEGACY_STYLE='''
 QWidget { background:#101722; color:#e9f1fc; font-family:"Malgun Gothic","Noto Sans CJK KR"; font-size:14px; }
@@ -76,6 +77,7 @@ class Window(QMainWindow):
         self.quit_on_close=quit_on_close
         self.shutdown_started=False
         self.typer=CodeTyper(self.events);self.hotkeys=None
+        self.updater=UpdateClient(self.events,self.data,self.closing);self.available_release=None
         self.setWindowTitle('SCRMaps Helper');self.resize(1060,840);self.setMinimumSize(900,720)
         self.setWindowIcon(QIcon(str(ROOT/'assets'/'helper.png')));self.setAcceptDrops(True)
         self.setStyleSheet(STYLE)
@@ -84,6 +86,7 @@ class Window(QMainWindow):
         logo=QLabel();logo.setFixedSize(52,52);logo.setPixmap(QPixmap(str(ROOT/'assets'/'helper.png')).scaled(52,52,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation));header.addWidget(logo)
         brand=QVBoxLayout();brand.setSpacing(3);brand.addWidget(label('SCRMaps Helper','brand'));brand.addWidget(label('스크린샷으로 저장하고, F8로 간편하게 입력하세요.','hint'));header.addLayout(brand,1)
         header.addWidget(label('v'+APP_VERSION,'badge'));self.login_button=button('앱에서 로그인',self.login);header.addWidget(self.login_button);body.addLayout(header)
+        self.update_banner=button('새 버전 업데이트',self.install_update);self.update_banner.hide();body.addWidget(self.update_banner)
         self.tabs=QTabWidget();body.addWidget(self.tabs,1)
         save_page=QWidget();save_layout=QVBoxLayout(save_page);save_layout.setContentsMargins(0,16,0,0);save_layout.setSpacing(14)
         scroll=QScrollArea();self.save_scroll=scroll;scroll.setWidgetResizable(True);scroll.setWidget(save_page);self.tabs.addTab(scroll,'자동 저장')
@@ -98,7 +101,23 @@ class Window(QMainWindow):
         actions=QHBoxLayout();self.watch_button=button('자동 저장 시작',self.toggle_watch,True);actions.addWidget(self.watch_button);actions.addWidget(button('사진 불러오기',self.import_image));actions.addStretch();state.addLayout(actions)
         _,result=card(save_layout);self.save_label=label('세이브 코드','section');result.addWidget(self.save_label);self.code=QLineEdit();self.code.setReadOnly(True);self.code.setAlignment(Qt.AlignmentFlag.AlignCenter);self.code.setObjectName('code');self.code.setPlaceholderText('발급된 코드가 여기에 표시됩니다');result.addWidget(self.code)
         actions=QHBoxLayout();self.copy_button=button('코드 복사',self.copy_code,True);self.typer_button=button('입력 안내',self.open_typer);self.copy_button.setEnabled(False);self.typer_button.setEnabled(False);actions.addWidget(self.copy_button);actions.addWidget(self.typer_button);actions.addStretch();actions.addWidget(label('F8 입력   ·   F9 중단','badge'));result.addLayout(actions)
-        self.typing_status=label('스타의 코드 입력 칸에서 F8을 누르면 코드 입력 후 Enter를 두 번 누릅니다.','hint');result.addWidget(self.typing_status)
+        row=QHBoxLayout()
+        self.enter_twice=QCheckBox('코드 뒤에 Enter 2회 자동 입력');self.enter_twice.setChecked(self.cfg['typing_enter_twice'] is True);row.addWidget(self.enter_twice)
+        row.addWidget(label('입력 속도','hint'));self.typing_speed=QComboBox()
+        for title,value in [('보통 (글자당 0.10초)','normal'),('느리게 (글자당 0.25초)','slow'),('아주 느리게 (글자당 0.45초)','very_slow')]:self.typing_speed.addItem(title,value)
+        self.typing_speed.setCurrentIndex(max(0,self.typing_speed.findData(self.cfg['typing_speed'] if self.cfg['typing_speed'] in TYPING_SPEEDS else 'slow')));row.addWidget(self.typing_speed);result.addLayout(row)
+        self.confirmed_prefix=QLineEdit();self.confirmed_prefix.setPlaceholderText('이어 입력: 스타 입력 칸에 실제로 남아 있는 앞부분 (처음부터는 비워 두세요)');self.confirmed_prefix.setAcceptDrops(False)
+        row=QHBoxLayout();row.addWidget(self.confirmed_prefix,1);row.addWidget(button('처음부터',self.confirmed_prefix.clear));result.addLayout(row)
+        self.resume_hint=label('처음부터 입력합니다. 스타 입력 칸을 비운 뒤 F8을 누르세요.','hint');result.addWidget(self.resume_hint)
+        result.addWidget(label('중간 글자가 빠졌거나 다른 글자가 섞였으면 스타 입력 칸을 지운 뒤 처음부터 입력하세요.','hint'))
+        self.overlay_option=QCheckBox('게임 위에 전송 진행 표시 (창 모드 / 테두리 없는 창)');self.overlay_option.setChecked(self.cfg['typing_overlay'] is True);result.addWidget(self.overlay_option)
+        self.typing_overlay=QLabel('키 전송 대기',self,Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowTransparentForInput | Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.typing_overlay.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating);self.typing_overlay.setTextFormat(Qt.TextFormat.PlainText)
+        self.typing_overlay.setStyleSheet('background:#182332;color:#e9f1fc;padding:12px;border:1px solid #67d5ed;border-radius:6px;font-size:14px;')
+        self.overlay_option.toggled.connect(self.toggle_typing_overlay)
+        self.enter_twice.toggled.connect(self.persist);self.typing_speed.currentIndexChanged.connect(self.persist)
+        self.confirmed_prefix.textChanged.connect(self.update_resume_hint)
+        self.typing_status=label('F8로 코드 입력 · F9로 중단. 키 전송 수는 게임에 실제로 입력된 글자 수와 다를 수 있어요.','hint');result.addWidget(self.typing_status)
         self.hotkey_status=label('F8/F9 감지 확인 중…','hint');result.addWidget(self.hotkey_status)
         self.review,review=card(save_layout);self.review_label=label('인식 결과 확인','hint');review.addWidget(self.review_label)
         self.ocr_preview=QLabel();self.ocr_preview.setAlignment(Qt.AlignmentFlag.AlignCenter);self.ocr_preview.setMaximumHeight(130);review.addWidget(self.ocr_preview)
@@ -117,8 +136,15 @@ class Window(QMainWindow):
         layout.addWidget(label('이 버전에서는 앱 안에서 최초 한 번 로그인하세요. 일반 크롬·엣지 로그인은 자동으로 가져오지 않습니다.','hint'))
         row=QHBoxLayout();row.addWidget(button('맵 목록 새로고침',self.refresh_maps));row.addWidget(button('기록 폴더 열기',lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.data)))));row.addStretch();layout.addLayout(row)
         layout.addWidget(button('키 입력 권한 확인',self.keyboard_permissions))
+        self.auto_update_check=QCheckBox('프로그램 시작 시 새 버전 자동 확인');self.auto_update_check.setChecked(self.cfg['auto_update_check'] is not False);layout.addWidget(self.auto_update_check)
+        self.update_status=label('현재 버전 '+APP_VERSION+' · GitHub 정식 배포본에서 업데이트를 확인합니다.','hint');layout.addWidget(self.update_status)
+        row=QHBoxLayout();self.update_check_button=button('업데이트 확인',self.check_updates);row.addWidget(self.update_check_button)
+        self.update_install_button=button('업데이트 설치 및 재시작',self.install_update);self.update_install_button.setEnabled(False);row.addWidget(self.update_install_button);row.addStretch();layout.addLayout(row)
+        layout.addWidget(label('새 버전은 알림 후 직접 설치합니다. 설치 버튼을 누르면 다운로드·검증 후 Helper를 종료하고 설치한 뒤 다시 실행합니다.','hint'))
+        self.auto_update_check.toggled.connect(self.persist)
         layout.addWidget(label('Helper '+APP_VERSION+' · OCR과 내장 브라우저가 설치 파일에 포함됩니다.','hint'))
-        self.logs=QPlainTextEdit();self.logs.setReadOnly(True);self.logs.setMaximumBlockCount(500);layout.addWidget(self.logs,1);self.tabs.addTab(settings,'설정')
+        self.logs=QPlainTextEdit();self.logs.setReadOnly(True);self.logs.setMaximumBlockCount(500);self.logs.setMinimumHeight(160);layout.addWidget(self.logs,1)
+        self.settings_scroll=QScrollArea();self.settings_scroll.setWidgetResizable(True);self.settings_scroll.setWidget(settings);self.tabs.addTab(self.settings_scroll,'설정')
         self.config_widgets=[self.project,self.nickname,self.folder,self.folder_button,self.auto,self.recursive]
         for widget in (self.nickname,self.folder,self.code,self.auth,self.review_project,self.project.lineEdit()):widget.setAcceptDrops(False)
         self.project.currentTextChanged.connect(self.changed);self.nickname.textChanged.connect(self.changed)
@@ -134,6 +160,8 @@ class Window(QMainWindow):
         if sys.platform in {'win32','darwin'}:QTimer.singleShot(0,self.register_hotkeys)
         else:self.hotkey_status.setText('이 운영체제의 자동 입력은 지원하지 않습니다.')
         self.refresh_maps()
+        self.toggle_typing_overlay()
+        QTimer.singleShot(3000,lambda:self.check_updates() if not self.closing.is_set() and self.auto_update_check.isChecked() else None)
         self.browser.load_started=True
         QTimer.singleShot(0,lambda:self.browser.main.load(QUrl(self.browser.base+'/')) if not self.closing.is_set() else None)
 
@@ -154,6 +182,8 @@ class Window(QMainWindow):
 
     def persist(self):
         self.cfg.update(folder=self.folder.text().strip(),nickname=self.nickname.text().strip(),auto=self.auto.isChecked(),recursive=self.recursive.isChecked())
+        self.cfg.update(typing_enter_twice=self.enter_twice.isChecked(),typing_speed=self.typing_speed.currentData(),typing_overlay=self.overlay_option.isChecked())
+        self.cfg['auto_update_check']=self.auto_update_check.isChecked()
         try:self.cfg.update(project=self.selected(),auto_map=not bool(self.selected()))
         except ValueError:pass
         write_json(self.data/'settings.json',self.cfg)
@@ -175,7 +205,9 @@ class Window(QMainWindow):
 
     def clear_code(self):
         self.typer.stop()
+        self.typer.job_id+=1
         self.current_save=None;self.code.clear();self.copy_button.setEnabled(False);self.typer_button.setEnabled(False)
+        self.confirmed_prefix.clear();self.update_resume_hint();self.typing_overlay.setText('코드를 선택해 주세요.\n표시는 키 전송 기준입니다. 게임 반영은 직접 확인하세요.');self.typing_overlay.adjustSize()
 
     def stage(self,phase,text):
         names={'ready':'준비','watching':'스크린샷 대기 중','reading':'사진을 읽고 있어요','submitting':'세이브 코드를 가져오는 중','login':'로그인 대기 · 완료 후 자동 처리','review':'확인이 필요해요','done':'저장이 완료됐어요','stopped':'자동 저장 중지'}
@@ -251,8 +283,10 @@ class Window(QMainWindow):
     def display_save(self,code,project,nickname,source='issued'):
         code=valid_save_code(code,project)
         self.typer.stop()
+        self.typer.job_id+=1
         title='사이트에 보관된 세이브 코드' if source=='existing' else '발급된 세이브 코드'
         self.current_save=code;self.code.setText(code);self.save_label.setText(f'{title} · /{project} · {nickname}')
+        self.confirmed_prefix.clear();self.update_resume_hint();self.typing_overlay.setText('키 전송 대기 · F8 입력 / F9 중단\n'+code+'\n표시는 키 전송 기준입니다. 게임 반영은 직접 확인하세요.');self.typing_overlay.adjustSize()
         self.code.setToolTip(code)
         self.copy_button.setEnabled(True);self.typer_button.setEnabled(True);self.stage('done','사이트의 최근 코드를 읽었어요.' if source=='existing' else '발급된 코드를 보관했어요. 다음 스크린샷도 계속 처리합니다.');self.tabs.setCurrentIndex(0)
 
@@ -262,9 +296,25 @@ class Window(QMainWindow):
             QTimer.singleShot(1300,lambda:self.copy_button.setText('코드 복사'))
 
     def open_typer(self):
-        text='스타에서 입력 칸을 열고 한/영을 영문으로 바꾼 뒤 F8을 누르세요. 코드 뒤에 Enter를 두 번 누릅니다. F9로 중단합니다.'
+        text='스타 입력 칸을 열고 한/영을 영문으로 바꾼 뒤 F8을 누르세요. Enter 2회는 체크한 경우에만 입력합니다. F9로 중단 후, 스타에 실제로 남은 앞부분을 위 칸에 적으면 나머지만 이어 입력합니다. 전송 수로는 렉이나 실제 입력 여부를 알 수 없어요.'
         if sys.platform=='darwin':text+=' 맥에서 F8이 미디어 키라면 Fn(지구본)+F8을 누르세요.'
         self.typing_status.setText(text)
+
+    def update_resume_hint(self):
+        if not self.current_save:
+            self.resume_hint.setText('먼저 발급된 코드나 보관 기록의 코드를 선택해 주세요.');return
+        try:
+            code,index=typing_options(self.current_save,self.confirmed_prefix.text())
+            self.resume_hint.setText(('확인한 앞부분 %s자 · F8로 나머지 입력: %s' % (index,code[index:] or '(없음 · Enter 옵션만 적용)')) if index else '처음부터 입력합니다. 스타 입력 칸을 비운 뒤 F8을 누르세요.')
+        except ValueError as exc:self.resume_hint.setText(str(exc))
+
+    def toggle_typing_overlay(self,*_args):
+        if self.overlay_option.isChecked():
+            self.typing_overlay.adjustSize()
+            screen=self.screen().availableGeometry()
+            self.typing_overlay.move(screen.x()+20,screen.y()+20);self.typing_overlay.show()
+        else:self.typing_overlay.hide()
+        self.persist()
 
     def register_hotkeys(self):
         if self.closing.is_set():return
@@ -282,6 +332,29 @@ class Window(QMainWindow):
         self.hotkey_status.setText(text or '키보드 권한이 준비됐어요. 맥에서는 필요하면 Fn+F8을 사용하세요.')
         self.log(self.hotkey_status.text())
 
+    def check_updates(self):
+        if self.updater.check():
+            self.update_status.setText('새 버전 확인 중…');self.update_check_button.setEnabled(False);self.update_install_button.setEnabled(False);self.update_banner.setEnabled(False)
+
+    def install_update(self):
+        if self.available_release and self.updater.prepare(self.available_release):
+            self.update_status.setText('업데이트 다운로드를 시작합니다.');self.update_install_button.setEnabled(False);self.update_check_button.setEnabled(False);self.update_banner.setEnabled(False)
+
+    def update_event(self,p):
+        self.update_status.setText(p['text'])
+        state=p['state']
+        if state=='available':
+            self.available_release=p['release'];self.update_banner.setText('새 버전 '+self.available_release.version+' · 업데이트 설치 및 재시작');self.update_banner.show()
+        elif state=='current':self.available_release=None;self.update_banner.hide()
+        if state in {'available','current','error'}:
+            self.update_check_button.setEnabled(True);self.update_install_button.setEnabled(self.available_release is not None);self.update_banner.setEnabled(True);self.log(p['text'])
+        if state=='ready':
+            try:
+                # Save before starting the helper so the shutdown is reviewable and recoverable.
+                self.persist();launch_installer(Path(p['path']),p['release'],self.data);self.close()
+            except (OSError,ValueError) as exc:
+                self.update_event({'state':'error','text':str(exc)})
+
     def hotkey_pressed(self,payload):
         if self.closing.is_set():return
         key=payload['key'];text=time.strftime('%H:%M:%S')+' · '+key+' 감지'
@@ -291,7 +364,7 @@ class Window(QMainWindow):
             keyboard=self.typer.backend
             self.log('입력 대상: '+keyboard.describe_target(payload['target']))
         except OSError as exc:self.typing_status.setText(str(exc));self.log(str(exc));return
-        if self.current_save:self.typer.start(self.current_save,expected_target=payload['target'])
+        if self.current_save:self.typer.start(self.current_save,expected_target=payload['target'],enter_twice=self.enter_twice.isChecked(),speed=self.typing_speed.currentData(),confirmed_prefix=self.confirmed_prefix.text())
         else:
             text='F8 감지됨 · 먼저 발급된 코드나 보관 기록의 코드를 선택해 주세요.'
             self.typing_status.setText(text);self.log(text)
@@ -312,9 +385,17 @@ class Window(QMainWindow):
             while True:
                 kind,p=self.events.get_nowait()
                 if kind=='log':self.log(p['text'])
+                elif kind=='update':self.update_event(p)
                 elif kind=='hotkey':self.hotkey_pressed(p)
                 elif kind=='hotkey_state':self.hotkey_status.setText(p['text']);self.log(p['text'])
-                elif kind=='typing':self.typing_status.setText(p['text']);self.log(p['text'])
+                elif kind in {'typing','typing_progress'}:
+                    if 'code' in p and (p['code']!=self.current_save or p.get('job_id')!=self.typer.job_id):continue
+                    self.typing_status.setText(p['text'])
+                    if kind=='typing':self.log(p['text'])
+                    if 'sent' in p:
+                        index=p['sent'];code=p['code']
+                        self.typing_overlay.setText(p['text']+'\n보낸 앞부분: '+(code[:index] or '(없음)')+'\n남은 코드: '+(code[index:] or '(없음)')+'\n표시는 키 전송 기준입니다. 게임 반영은 직접 확인하세요.')
+                        self.typing_overlay.adjustSize()
                 elif kind=='stage':self.stage(p['phase'],p['text'])
                 elif kind=='connection':self.login_button.setText('로그인됨 · SCRMaps' if p['connected'] is True else '앱에서 로그인' if p['connected'] is False else 'SCRMaps 열기')
                 elif kind=='browser':self.show_browser()
@@ -346,6 +427,7 @@ class Window(QMainWindow):
         event.ignore()
         if self.shutdown_started:return
         self.shutdown_started=True
+        self.typing_overlay.hide()
         self.closing.set();self.timer.stop()
         try:self.persist()
         except OSError as exc:self.log('설정 저장 오류: '+str(exc))

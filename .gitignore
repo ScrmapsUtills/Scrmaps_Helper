@@ -5,6 +5,8 @@ venv/
 build_windows/
 build_macos/
 build-ci/
+build-tools/
+build-installed/
 ci-inputs/
 release/
 delivery/

@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from key_sender import CodeTyper, HotkeyMonitor, INPUT, LETTER_SCANS, scan_plan
+from key_sender import CodeTyper, HotkeyMonitor, INPUT, LETTER_SCANS, scan_plan, typing_options
 
 class FakeKeyboard:
     def __init__(self):
@@ -33,11 +33,11 @@ class FastEvent:
     def wait(self, seconds):self.clock[0]+=seconds;return self.is_set()
 
 class KeyboardTests(unittest.TestCase):
-    def run_job(self, keyboard, code='ABCDE2345'):
+    def run_job(self, keyboard, code='ABCDE2345', **options):
         events=queue.Queue();typer=CodeTyper(events, keyboard);clock=[0.0]
         typer.cancel=FastEvent(clock)
         with patch('key_sender.time.monotonic',side_effect=lambda:clock[0]):
-            typer._run(code, keyboard.target(), False)
+            typer._run(code, keyboard.target(), False, **options)
         return typer, [events.get_nowait()[1]['text'] for _ in range(events.qsize())]
 
     def assert_released(self, sent):
@@ -51,11 +51,55 @@ class KeyboardTests(unittest.TestCase):
         self.assertEqual(ctypes.sizeof(INPUT),40 if ctypes.sizeof(ctypes.c_void_p)==8 else 28)
 
     def test_physical_code_and_exactly_two_enters(self):
-        keyboard=FakeKeyboard();_,status=self.run_job(keyboard)
+        keyboard=FakeKeyboard();_,status=self.run_job(keyboard,enter_twice=True)
         keys=[s for s,down in keyboard.sent if down and s!=0x2a]
         self.assertEqual(keys,[LETTER_SCANS[i] for i in range(5)]+[3,4,5,6,0x1c,0x1c])
         self.assert_released(keyboard.sent)
         self.assertIn('Enter 2회 완료',status[-1])
+
+    def test_default_never_sends_enter(self):
+        keyboard=FakeKeyboard();_,status=self.run_job(keyboard)
+        self.assertFalse(any(s==0x1c for s,_ in keyboard.sent))
+        self.assertIn('Enter 자동 입력 꺼짐',status[-1])
+
+    def test_resume_only_sends_observed_suffix(self):
+        keyboard=FakeKeyboard();self.run_job(keyboard,start_index=5)
+        self.assertEqual([s for s,d in keyboard.sent if d and s!=0x2a],[3,4,5,6])
+        self.assertEqual(typing_options('ABCDE2345','abc de'),('ABCDE2345',5))
+
+    def test_full_prefix_can_send_only_optional_enters(self):
+        keyboard=FakeKeyboard();self.run_job(keyboard,start_index=9,enter_twice=True)
+        self.assertEqual(keyboard.sent,[(0x1c,True),(0x1c,False)]*2)
+
+    def test_wrong_prefix_rejected_before_any_keys(self):
+        keyboard=FakeKeyboard();typer=CodeTyper(queue.Queue(),keyboard)
+        for prefix in ['ABDE','ABCDE2345X','AB-CD','2']:
+            self.assertFalse(typer.start('ABCDE2345',confirmed_prefix=prefix))
+        self.assertEqual(keyboard.sent,[])
+
+    def test_invalid_speed_rejected_before_any_keys(self):
+        keyboard=FakeKeyboard();typer=CodeTyper(queue.Queue(),keyboard)
+        self.assertFalse(typer.start('ABCDE2345',speed='turbo'))
+        self.assertEqual(keyboard.sent,[])
+
+    def test_progress_reports_sent_prefix_without_assuming_game_receipt(self):
+        keyboard=FakeKeyboard();events=queue.Queue();typer=CodeTyper(events,keyboard);clock=[0.0]
+        typer.cancel=FastEvent(clock)
+        with patch('key_sender.time.monotonic',side_effect=lambda:clock[0]):
+            typer._run('ABCDE2345',keyboard.target(),False,start_index=3,job_id=7)
+        messages=list(events.queue);progress=[p for kind,p in messages if kind=='typing_progress']
+        self.assertEqual([p['sent'] for p in progress],list(range(4,10)))
+        self.assertTrue(all(p['job_id']==7 and p['enters']==0 for p in progress))
+        self.assertIn('게임 반영은 화면에서 확인',messages[-1][1]['text'])
+
+    def test_speed_profiles_change_hold_and_gap_time(self):
+        durations=[]
+        for speed in ['normal','slow','very_slow']:
+            keyboard=FakeKeyboard();clock=[0.0];typer=CodeTyper(queue.Queue(),keyboard);typer.cancel=FastEvent(clock)
+            with patch('key_sender.time.monotonic',side_effect=lambda:clock[0]):
+                typer._run('ABCDE2345',keyboard.target(),False,speed=speed)
+            durations.append(clock[0])
+        for actual,expected in zip(durations,[1.05,2.40,4.20]):self.assertAlmostEqual(actual,expected)
 
     def test_invalid_code_sends_nothing(self):
         keyboard=FakeKeyboard();self.run_job(keyboard,'ABCD0')

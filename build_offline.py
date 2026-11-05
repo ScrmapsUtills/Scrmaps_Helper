@@ -19,7 +19,7 @@ from release_files import LEGACY_DOCS,SOURCE_ROOT_FILES
 
 ROOT=Path(__file__).resolve().parent
 MODULES=('app.py','desktop.py','browser_panel.py','embedded_gateway.py','worker.py',
-         'core.py','paths.py','recognition.py','web_gateway.py','key_sender.py','mac_keyboard.py','theme.py','self_test.py')
+         'core.py','paths.py','recognition.py','web_gateway.py','key_sender.py','mac_keyboard.py','theme.py','self_test.py','updater.py')
 
 def digest(path):
     result=hashlib.sha256()
@@ -34,7 +34,7 @@ def safe_extract(archive,destination,wheel=False):
         if z.testzip():raise RuntimeError('Corrupt archive: '+str(archive))
         for member in z.infolist():
             parts=PurePosixPath(member.filename).parts
-            if not parts or member.filename.startswith('/') or any(p in {'..',''} or ':' in p or '\\' in p for p in parts):
+            if not parts or member.filename.startswith('/') or '\\' in member.orig_filename or any(p in {'..',''} or ':' in p or '\\' in p for p in parts):
                 raise ValueError('Unsafe archive member: '+member.filename)
             if wheel and len(parts)>2 and parts[0].endswith('.data'):
                 if parts[1] not in {'purelib','platlib','data'}:continue

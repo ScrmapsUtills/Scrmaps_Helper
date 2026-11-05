@@ -37,6 +37,89 @@ class EmbeddedBrowserTests(unittest.TestCase):
             if condition():return
         self.fail('Embedded browser condition timed out')
 
+    def setUp(self):
+        # GUI fixtures must never contact the real release service.
+        self.update_check_patch=patch('desktop.UpdateClient.check',return_value=False)
+        self.update_check_patch.start();self.addCleanup(self.update_check_patch.stop)
+
+    def test_update_controls_and_ready_event(self):
+        from desktop import Window
+        from worker import Worker
+        from updater import Release
+        with tempfile.TemporaryDirectory() as directory,patch('desktop.fetch_maps',return_value=[]),patch.object(Worker,'start'),patch.object(Window,'register_hotkeys'):
+            window=Window(Path(directory),'http://127.0.0.1:9',quit_on_close=False);window.show()
+            try:
+                self.assertTrue(window.auto_update_check.isChecked())
+                release=Release('1.5.1','Setup.exe','https://github.com/example','12','a'*64)
+                window.update_event({'state':'available','release':release,'text':'새 버전'})
+                self.assertFalse(window.update_banner.isHidden());self.assertTrue(window.update_install_button.isEnabled())
+                with patch.object(window.updater,'prepare',return_value=True) as prepare:
+                    window.install_update();prepare.assert_called_once_with(release)
+                self.assertFalse(window.update_install_button.isEnabled())
+                window.update_event({'state':'error','text':'오프라인'});self.assertTrue(window.update_install_button.isEnabled())
+                with patch('desktop.launch_installer') as launch,patch.object(window,'close') as close:
+                    window.update_event({'state':'ready','release':release,'path':str(Path(directory)/'Setup.exe'),'text':'준비됨'})
+                    launch.assert_called_once();close.assert_called_once()
+                window.auto_update_check.setChecked(False)
+                self.assertFalse(json.loads((Path(directory)/'settings.json').read_text(encoding='utf-8'))['auto_update_check'])
+                window.update_event({'state':'current','text':'최신'});self.assertTrue(window.update_banner.isHidden())
+            finally:
+                window.close();self.pump(lambda:window.allow_close,6)
+            import shiboken6
+            shiboken6.delete(window)
+            deadline=time.monotonic()+1
+            while time.monotonic()<deadline:self.app.processEvents();time.sleep(.02)
+
+    def test_typing_options_resume_progress_and_persistence(self):
+        from desktop import Window
+        from worker import Worker
+        from test_key_sender import FakeKeyboard
+        from PySide6.QtCore import Qt
+        with tempfile.TemporaryDirectory() as directory,patch('desktop.fetch_maps',return_value=[]),patch.object(Worker,'start'),patch.object(Window,'register_hotkeys'):
+            data=Path(directory)
+            # Old installations have no typing options: Enter must default off.
+            (data/'settings.json').write_text(json.dumps({'nickname':'PlayerA'}),encoding='utf-8')
+            window=Window(data,'http://127.0.0.1:9',quit_on_close=False);window.show()
+            try:
+                self.assertFalse(window.enter_twice.isChecked());self.assertEqual(window.typing_speed.currentData(),'slow')
+                window.display_save('ABCDE2345','testmap','PlayerA')
+                window.confirmed_prefix.setText('abcde');self.assertIn('2345',window.resume_hint.text())
+                window.enter_twice.setChecked(True);window.typing_speed.setCurrentIndex(2)
+                keyboard=FakeKeyboard();keyboard.describe_target=lambda _: 'StarCraft fixture';window.typer.backend=keyboard
+                with patch.object(window.typer,'start',return_value=True) as start:
+                    window.hotkey_pressed({'key':'F8','target':keyboard.target()})
+                    start.assert_called_once_with('ABCDE2345',expected_target=keyboard.target(),enter_twice=True,speed='very_slow',confirmed_prefix='abcde')
+                window.overlay_option.setChecked(True)
+                self.assertTrue(window.typing_overlay.isVisible())
+                self.assertTrue(window.typing_overlay.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus)
+                payload=dict(text='키 전송 7/9',code='ABCDE2345',sent=7,total=9,enters=0,job_id=window.typer.job_id)
+                window.events.put(('typing_progress',payload));window.drain()
+                self.assertIn('보낸 앞부분: ABCDE23',window.typing_overlay.text());self.assertIn('남은 코드: 45',window.typing_overlay.text())
+                self.assertEqual(window.confirmed_prefix.text(),'abcde')  # Never infer receipt from sent count.
+                window.confirmed_prefix.setText('ABDE');self.assertIn('달라요',window.resume_hint.text())
+                destination=os.environ.get('SCRMAPS_QT_CAPTURE')
+                if destination:
+                    path=Path(destination);path.mkdir(parents=True,exist_ok=True)
+                    window.confirmed_prefix.setText('ABCDE');self.app.processEvents();window.grab().save(str(path/'typing-options.png'))
+                window.display_save('ZQWMD4FFZ','testmap','PlayerA');self.assertEqual(window.confirmed_prefix.text(),'')
+                window.events.put(('typing_progress',payload));window.drain();self.assertNotIn('ABCDE23',window.typing_overlay.text())
+                window.persist();saved=json.loads((data/'settings.json').read_text(encoding='utf-8'))
+                self.assertTrue(saved['typing_enter_twice']);self.assertEqual(saved['typing_speed'],'very_slow');self.assertTrue(saved['typing_overlay'])
+                window.clear_code();self.assertIn('먼저',window.resume_hint.text())
+            finally:
+                window.close();self.pump(lambda:window.allow_close,6)
+            second=Window(data,'http://127.0.0.1:9',quit_on_close=False)
+            try:
+                self.assertTrue(second.enter_twice.isChecked());self.assertEqual(second.typing_speed.currentData(),'very_slow')
+                self.assertEqual(second.confirmed_prefix.text(),'')  # Prefix is specific to the current game field.
+            finally:
+                second.close();self.pump(lambda:second.allow_close,6)
+            # Chromium may release profile files after Qt's disposed callback.
+            import shiboken6
+            shiboken6.delete(window);shiboken6.delete(second)
+            deadline=time.monotonic()+1
+            while time.monotonic()<deadline:self.app.processEvents();time.sleep(.02)
+
     def test_review_shows_original_crop_and_observed_candidates_without_submitting(self):
         from desktop import Window
         from recognition import Recognition
@@ -105,7 +188,7 @@ class EmbeddedBrowserTests(unittest.TestCase):
                 with patch.object(window.typer,'start',return_value=True) as start:
                     window.events.put(('hotkey',{'key':'F8','target':keyboard.target()}))
                     self.pump(lambda:start.called)
-                    start.assert_called_once_with('9G5C4BA5R',expected_target=keyboard.target())
+                    start.assert_called_once_with('9G5C4BA5R',expected_target=keyboard.target(),enter_twice=False,speed='slow',confirmed_prefix='')
                     self.assertIn('F8 감지',window.hotkey_status.text())
                 with patch.object(window.typer,'stop') as stop:
                     window.events.put(('hotkey',{'key':'F9'}));self.pump(lambda:stop.called)

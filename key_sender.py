@@ -5,7 +5,19 @@ import sys
 import threading
 import time
 from pathlib import Path
-from core import valid_code
+from core import valid_code, code_text
+
+TYPING_SPEEDS = {'normal': (.05, .05), 'slow': (.10, .15), 'very_slow': (.15, .30)}
+
+def typing_options(code, confirmed_prefix='', speed='slow', enter_twice=False):
+    """Only a user-observed prefix can skip characters; sent counts cannot."""
+    code = valid_code(code)
+    prefix = code_text(confirmed_prefix)
+    if not code.startswith(prefix):
+        raise ValueError('스타에 입력된 앞부분이 코드와 달라요. 입력 칸을 지우고 처음부터 입력해 주세요.')
+    if speed not in TYPING_SPEEDS or not isinstance(enter_twice, bool):
+        raise ValueError('입력 속도와 Enter 옵션을 다시 선택해 주세요.')
+    return code, len(prefix)
 
 LETTER_SCANS = (0x1e,0x30,0x2e,0x20,0x12,0x21,0x22,0x23,0x17,0x24,0x25,0x26,0x32,0x31,0x18,0x19,0x10,0x13,0x1f,0x14,0x16,0x2f,0x11,0x2d,0x15,0x2c)
 
@@ -30,11 +42,13 @@ class INPUT(C.Structure):
     _anonymous_ = ('value',)
     _fields_ = [('type', C.c_uint32), ('value', INPUTUNION)]
 
-def scan_plan(code, caps=False):
-    """Validate the entire code before sending anything. Exactly two trailing Enters."""
+def scan_plan(code, caps=False, enter_twice=False, start_index=0):
+    """Validate the full code; optionally send a suffix and two trailing Enters."""
     code = valid_code(code)
+    if not isinstance(start_index, int) or not 0 <= start_index <= len(code):
+        raise ValueError('이어 입력 위치가 올바르지 않아요.')
     return [(LETTER_SCANS[ord(c)-65], not caps) if 'A' <= c <= 'Z'
-            else (ord(c)-ord('1')+2, False) for c in code] + [(0x1c, False)] * 2
+            else (ord(c)-ord('1')+2, False) for c in code[start_index:]] + [(0x1c, False)] * (2 if enter_twice else 0)
 
 class WindowsKeyboard:
     def __init__(self):
@@ -173,16 +187,17 @@ class CodeTyper:
         self.cancel = threading.Event()
         self.thread = None
         self.lock = threading.Lock()
+        self.job_id = 0
 
     def report(self, text):
         self.events.put(('typing', {'text': text}))
 
-    def start(self, code, expected_target=None):
+    def start(self, code, expected_target=None, *, enter_twice=False, speed='slow', confirmed_prefix=''):
         with self.lock:
             if self.thread and self.thread.is_alive():
                 return False
             try:
-                valid_code(code or '')
+                code, start_index = typing_options(code or '', confirmed_prefix, speed, enter_twice)
                 if self.backend is None:
                     self.backend = make_keyboard()
                 error = self.backend.permission_error() if hasattr(self.backend, 'permission_error') else ''
@@ -197,16 +212,24 @@ class CodeTyper:
             except (ValueError, OSError) as exc:
                 self.report(str(exc));return False
             self.cancel.clear()
-            self.thread = threading.Thread(target=self._run, args=(code, target, caps), daemon=True)
+            self.job_id += 1
+            self.thread = threading.Thread(target=self._run, args=(code, target, caps, enter_twice, speed, start_index, self.job_id), daemon=True)
             self.thread.start()
             return True
 
     def stop(self):
         self.cancel.set()
 
-    def _run(self, code, target, caps):
+    def _run(self, code, target, caps, enter_twice=False, speed='slow', start_index=0, job_id=None):
         held = set()
         backend = self.backend
+        sent = start_index
+        enters = 0
+        def report(text, progress=False):
+            self.events.put(('typing_progress' if progress else 'typing', {
+                'text': text, 'code': code, 'job_id': job_id,
+                'sent': sent, 'total': len(code), 'enters': enters,
+            }))
         def check():
             if self.cancel.is_set() or backend.down(0x78):
                 raise Interrupted('입력을 중단했어요.')
@@ -232,8 +255,9 @@ class CodeTyper:
         def release(scan):
             backend.send(scan, False);held.discard(scan)
         try:
-            plan = scan_plan(code, caps)
-            self.report('입력 중 · F9 중단')
+            plan = scan_plan(code, caps, enter_twice, start_index)
+            hold_time, gap_time = TYPING_SPEEDS[speed]
+            report('키 전송 준비 · F9 중단 · 게임 반영은 직접 확인해 주세요.')
             # F8 is a hotkey: wait for release, then a short quiet period.
             deadline = time.monotonic() + 2.5
             while backend.down(0x77):
@@ -246,17 +270,23 @@ class CodeTyper:
                 if shift:
                     press(0x2a)
                 press(scan)
-                wait(.10 if scan == 0x1c else .05)
+                wait(.15 if scan == 0x1c else hold_time)
                 release(scan)
                 if shift:
                     release(0x2a)
+                if scan == 0x1c:
+                    enters += 1
+                else:
+                    sent += 1
+                report('키 전송 %s/%s · Enter %s/2 · F9 중단' % (sent, len(code), enters)
+                       if enter_twice else '키 전송 %s/%s · F9 중단' % (sent, len(code)), progress=True)
                 # Enters have a longer gap than letters for the game's polling rate.
-                wait(.20 if scan == 0x1c else .05)
-            self.report('코드 입력 + Enter 2회 완료 · 다시 입력하려면 F8')
+                wait(max(.30, gap_time) if scan == 0x1c else gap_time)
+            report('키 전송 완료%s · 게임 반영은 화면에서 확인해 주세요.' % (' + Enter 2회 완료' if enter_twice else ' (Enter 자동 입력 꺼짐)'))
         except (Interrupted, OSError, ValueError) as exc:
-            self.report(str(exc))
+            report(str(exc) + ' · 키 전송 %s/%s. 스타에 남은 앞부분을 확인한 뒤 이어 입력하세요.' % (sent, len(code)))
         except Exception:
-            self.report('키보드 입력 중 오류가 발생했어요. 다시 시도해 주세요.')
+            report('키보드 입력 중 오류가 발생했어요. 스타에 남은 앞부분을 확인해 주세요.')
         finally:
             for scan in sorted(held, key=lambda s: s == 0x2a):
                 try:
