@@ -192,7 +192,7 @@ class CodeTyper:
     def report(self, text):
         self.events.put(('typing', {'text': text}))
 
-    def start(self, code, expected_target=None, *, enter_twice=False, speed='slow', confirmed_prefix=''):
+    def start(self, code, expected_target=None, *, enter_twice=False, speed='slow', confirmed_prefix='', progress_reader=None):
         with self.lock:
             if self.thread and self.thread.is_alive():
                 return False
@@ -213,14 +213,14 @@ class CodeTyper:
                 self.report(str(exc));return False
             self.cancel.clear()
             self.job_id += 1
-            self.thread = threading.Thread(target=self._run, args=(code, target, caps, enter_twice, speed, start_index, self.job_id), daemon=True)
+            self.thread = threading.Thread(target=self._run, args=(code, target, caps, enter_twice, speed, start_index, self.job_id, progress_reader), daemon=True)
             self.thread.start()
             return True
 
     def stop(self):
         self.cancel.set()
 
-    def _run(self, code, target, caps, enter_twice=False, speed='slow', start_index=0, job_id=None):
+    def _run(self, code, target, caps, enter_twice=False, speed='slow', start_index=0, job_id=None, progress_reader=None):
         held = set()
         backend = self.backend
         sent = start_index
@@ -265,6 +265,8 @@ class CodeTyper:
                 if time.monotonic() >= deadline:
                     raise Interrupted('F8 키에서 손을 뗀 뒤 다시 눌러 주세요.')
             wait(.15)
+            if progress_reader and progress_reader() != start_index:
+                raise Interrupted('입력 창 상태가 바뀌었어요.')
             for scan, shift in plan:
                 check()
                 if shift:
@@ -278,6 +280,16 @@ class CodeTyper:
                     enters += 1
                 else:
                     sent += 1
+                    if progress_reader:
+                        deadline = time.monotonic() + 12
+                        while True:
+                            check()
+                            count = progress_reader()
+                            if count == sent:
+                                break
+                            if count not in (None, sent - 1) or time.monotonic() >= deadline:
+                                raise Interrupted('게임의 입력 수를 확인하지 못해 멈췄어요.')
+                            wait(.1)
                 report('키 전송 %s/%s · Enter %s/2 · F9 중단' % (sent, len(code), enters)
                        if enter_twice else '키 전송 %s/%s · F9 중단' % (sent, len(code)), progress=True)
                 # Enters have a longer gap than letters for the game's polling rate.

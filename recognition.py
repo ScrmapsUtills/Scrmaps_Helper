@@ -75,6 +75,8 @@ def line_boxes(mask, min_width=40):
 
 def url_project(text):
     compact = re.sub(r"\s+", "", text)
+    if compact.lower() == "scrmaps/cr2":
+        return "class-rpg"
     match = re.search(r"(?:https?://)?(?:www\.)?scrmaps\.com/([a-zA-Z0-9][a-zA-Z0-9_-]{0,99})(?![a-zA-Z0-9_/-])", compact, re.I)
     if not match:
         return ""

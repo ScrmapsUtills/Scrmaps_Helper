@@ -58,6 +58,8 @@ def verified_save(row) -> bool:
 
 def project_slug(value: str) -> str:
     value = value.strip()
+    if value.lower() in {"scrmaps/cr2", "scrmaps.com/cr2", "www.scrmaps.com/cr2"}:
+        return "class-rpg"
     if "://" in value:
         parsed = urlsplit(value)
         if parsed.scheme != "https" or parsed.hostname not in {"www.scrmaps.com", "scrmaps.com"} or parsed.port not in {None, 443} or parsed.username or parsed.password or parsed.query or parsed.fragment:
@@ -67,7 +69,7 @@ def project_slug(value: str) -> str:
         value = value.strip("/")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,99}", value) or value.lower() in RESERVED:
         raise ValueError("맵 페이지 주소의 마지막 부분을 입력하세요. 예: theking")
-    return value.lower()
+    return "class-rpg" if value.lower() == "cr2" else value.lower()
 
 
 def validate_roi(values) -> tuple[float, float, float, float]:

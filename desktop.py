@@ -16,7 +16,7 @@ from theme import STYLE
 from updater import UpdateClient,launch_installer
 
 AUTO='자동 인식 · 사진에서 맵 찾기'
-DEFAULTS={'folder':'','project':'','auto_map':True,'nickname':'','auto':True,'auto_submit_policy':1,'recursive':True,'maps':[], 'typing_enter_twice':False,'typing_speed':'slow','typing_overlay':False,'auto_update_check':True}
+DEFAULTS={'folder':'','project':'','auto_map':True,'nickname':'','auto':True,'auto_submit_policy':1,'recursive':True,'maps':[], 'live_capture':False,'typing_enter_twice':False,'typing_speed':'slow','typing_overlay':False,'auto_update_check':True}
 
 LEGACY_STYLE='''
 QWidget { background:#101722; color:#e9f1fc; font-family:"Malgun Gothic","Noto Sans CJK KR"; font-size:14px; }
@@ -102,6 +102,11 @@ class Window(QMainWindow):
         _,result=card(save_layout);self.save_label=label('세이브 코드','section');result.addWidget(self.save_label);self.code=QLineEdit();self.code.setReadOnly(True);self.code.setAlignment(Qt.AlignmentFlag.AlignCenter);self.code.setObjectName('code');self.code.setPlaceholderText('발급된 코드가 여기에 표시됩니다');result.addWidget(self.code)
         actions=QHBoxLayout();self.copy_button=button('코드 복사',self.copy_code,True);self.typer_button=button('입력 안내',self.open_typer);self.copy_button.setEnabled(False);self.typer_button.setEnabled(False);actions.addWidget(self.copy_button);actions.addWidget(self.typer_button);actions.addStretch();actions.addWidget(label('F8 입력   ·   F9 중단','badge'));result.addLayout(actions)
         row=QHBoxLayout()
+        self.live_capture=QCheckBox('게임 화면 자동 캡처 · 입력 창 감지 (Windows)')
+        self.live_capture.setChecked(self.cfg['live_capture'] is True)
+        self.live_capture.setEnabled(sys.platform=='win32')
+        result.addWidget(self.live_capture)
+        self.live_capture.toggled.connect(self.persist)
         self.enter_twice=QCheckBox('코드 뒤에 Enter 2회 자동 입력');self.enter_twice.setChecked(self.cfg['typing_enter_twice'] is True);row.addWidget(self.enter_twice)
         row.addWidget(label('입력 속도','hint'));self.typing_speed=QComboBox()
         for title,value in [('보통 (글자당 0.10초)','normal'),('느리게 (글자당 0.25초)','slow'),('아주 느리게 (글자당 0.45초)','very_slow')]:self.typing_speed.addItem(title,value)
@@ -182,7 +187,7 @@ class Window(QMainWindow):
 
     def persist(self):
         self.cfg.update(folder=self.folder.text().strip(),nickname=self.nickname.text().strip(),auto=self.auto.isChecked(),recursive=self.recursive.isChecked())
-        self.cfg.update(typing_enter_twice=self.enter_twice.isChecked(),typing_speed=self.typing_speed.currentData(),typing_overlay=self.overlay_option.isChecked())
+        self.cfg.update(live_capture=self.live_capture.isChecked(),typing_enter_twice=self.enter_twice.isChecked(),typing_speed=self.typing_speed.currentData(),typing_overlay=self.overlay_option.isChecked())
         self.cfg['auto_update_check']=self.auto_update_check.isChecked()
         try:self.cfg.update(project=self.selected(),auto_map=not bool(self.selected()))
         except ValueError:pass
@@ -247,6 +252,9 @@ class Window(QMainWindow):
                     for job in watch.poll():self.command('image',{'path':job.path,'cfg':copy.deepcopy(cfg),'cancel':cancel})
                 except Exception as exc:self.events.put(('log',{'text':str(exc)}));return
         threading.Thread(target=run,daemon=True).start()
+        if sys.platform=='win32' and self.live_capture.isChecked():
+            from live_capture import monitor
+            threading.Thread(target=monitor,args=(self,cfg,cancel),daemon=True).start()
 
     def import_image(self):
         try:cfg=self.config()
@@ -285,6 +293,7 @@ class Window(QMainWindow):
         self.typer.stop()
         self.typer.job_id+=1
         title='사이트에 보관된 세이브 코드' if source=='existing' else '발급된 세이브 코드'
+        self.save_project=project_slug(project)
         self.current_save=code;self.code.setText(code);self.save_label.setText(f'{title} · /{project} · {nickname}')
         self.confirmed_prefix.clear();self.update_resume_hint();self.typing_overlay.setText('키 전송 대기 · F8 입력 / F9 중단\n'+code+'\n표시는 키 전송 기준입니다. 게임 반영은 직접 확인하세요.');self.typing_overlay.adjustSize()
         self.code.setToolTip(code)
@@ -386,6 +395,13 @@ class Window(QMainWindow):
                 kind,p=self.events.get_nowait()
                 if kind=='log':self.log(p['text'])
                 elif kind=='update':self.update_event(p)
+                elif kind=='live_prompt':
+                    if (self.watch_cancel is p['session'] and self.live_capture.isChecked()
+                            and self.current_save and len(self.current_save)==p['total']
+                            and getattr(self,'save_project','')=='class-rpg'):
+                        self.typer.start(self.current_save,expected_target=p['target'],
+                            enter_twice=self.enter_twice.isChecked(),speed=self.typing_speed.currentData(),
+                            progress_reader=p['reader'])
                 elif kind=='hotkey':self.hotkey_pressed(p)
                 elif kind=='hotkey_state':self.hotkey_status.setText(p['text']);self.log(p['text'])
                 elif kind in {'typing','typing_progress'}:

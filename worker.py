@@ -147,7 +147,7 @@ class Worker(threading.Thread):
             result.confident=False
             result.message=f"선택한 맵 /{cfg['project']}와 사진의 맵 /{result.project}가 달라요. 확인 후 제출해 주세요."
         elif not cfg.get("project"):
-            cfg["project"]=result.project
+            cfg["project"]=project_slug(result.project) if result.project else ""
         self.emit("recognition", result=result, cfg=cfg, image_hash=before_hash, path=str(path))
         if not result.code:
             self.log(result.message)

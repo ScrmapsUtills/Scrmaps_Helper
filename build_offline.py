@@ -19,7 +19,7 @@ from release_files import LEGACY_DOCS,SOURCE_ROOT_FILES
 
 ROOT=Path(__file__).resolve().parent
 MODULES=('app.py','desktop.py','browser_panel.py','embedded_gateway.py','worker.py',
-         'core.py','paths.py','recognition.py','web_gateway.py','key_sender.py','mac_keyboard.py','theme.py','self_test.py','updater.py')
+         'core.py','paths.py','recognition.py','live_capture.py','web_gateway.py','key_sender.py','mac_keyboard.py','theme.py','self_test.py','updater.py')
 
 def digest(path):
     result=hashlib.sha256()
