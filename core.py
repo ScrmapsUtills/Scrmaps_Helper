@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 BASE = "https://www.scrmaps.com"
-APP_VERSION = "1.5.0"
+APP_VERSION = "1.5.1"
 SAVE_RESULT_REVISION = 2
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".pcx", ".tga", ".webp"}
 CODE_RE = re.compile(r"[A-HJ-NP-Z2-9]{5,64}\Z")
@@ -62,7 +62,7 @@ def project_slug(value: str) -> str:
         return "class-rpg"
     if "://" in value:
         parsed = urlsplit(value)
-        if parsed.scheme != "https" or parsed.hostname not in {"www.scrmaps.com", "scrmaps.com"} or parsed.port not in {None, 443} or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        if parsed.scheme != "https" or parsed.hostname not in {"www.scrmaps.com", "scrmaps.com"} or parsed.port not in {None, 443} or parsed.username or parsed.password or ((parsed.query or parsed.fragment) and not (parsed.path.rstrip("/") == "/class-rpg" and parsed.query == "tab=code" and parsed.fragment in {"", "submit"})):
             raise ValueError("https://www.scrmaps.com/맵주소 형식으로 입력하세요.")
         value = parsed.path.strip("/")
     else:
@@ -70,6 +70,11 @@ def project_slug(value: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,99}", value) or value.lower() in RESERVED:
         raise ValueError("맵 페이지 주소의 마지막 부분을 입력하세요. 예: theking")
     return "class-rpg" if value.lower() == "cr2" else value.lower()
+
+
+def submission_path(slug):
+    project = project_slug(slug)
+    return "/" + project + ("?tab=code#submit" if project == "class-rpg" else "")
 
 
 def validate_roi(values) -> tuple[float, float, float, float]:

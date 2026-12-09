@@ -34,8 +34,8 @@ class FastFlowTests(unittest.TestCase):
                 gets.append(self.path)
                 if self.path=='/slow.svg':
                     release.wait(5);body=b'<svg xmlns="http://www.w3.org/2000/svg"/>';mime='image/svg+xml'
-                elif self.path=='/cr2':
-                    body=b'<header>Logged in</header><a href="/cr2/board">Board</a>';mime='text/html; charset=utf-8'
+                elif self.path=='/class-rpg':
+                    body=b'<header>Logged in</header><a href="/class-rpg/board">Board</a>';mime='text/html; charset=utf-8'
                 else:
                     result=('' if kind=='refresh' and not posts else
                             '<section><div><h3><span>내 세이브 코드</span></h3></div><div><div><input readonly id="save" value="'+state['code']+'"></div></div></section>')
@@ -70,7 +70,7 @@ button.disabled=false;};</script>'''
         with tempfile.TemporaryDirectory() as folder,patch('desktop.fetch_maps',return_value=[]),patch.object(Worker,'prepare_reader',lambda self:None):
             data=Path(folder)
             if kind in {'recover','oldcache','history','historyfailure'}:
-                history=History(data/'history.sqlite3');history.put('cr2','PlayerA','ZQWMD4FFZ','check' if kind in {'recover','historyfailure'} else 'recovered',save='' if kind in {'recover','historyfailure'} else 'ASDDSA',detail='Old result timeout');history.close()
+                history=History(data/'history.sqlite3');history.put('class-rpg','PlayerA','ZQWMD4FFZ','check' if kind in {'recover','historyfailure'} else 'recovered',save='' if kind in {'recover','historyfailure'} else 'ASDDSA',detail='Old result timeout');history.close()
             # Upgrading an old manual setting should enable the requested policy.
             (data/'settings.json').write_text(json.dumps({'nickname':'PlayerA','auto':False}))
             window=Window(data,base,quit_on_close=False);window.browser.profile.setHttpCacheType(QWebEngineProfile.NoCache)
@@ -94,8 +94,8 @@ button.disabled=false;};</script>'''
                         if kind=='normal':self.assertLess(time.monotonic()-start,4.,'Full asset loading delayed the form workflow')
                         if kind in {'recover','recorded','oldcache','history','historyfailure'}:self.assertIn('사이트에 보관된',window.save_label.text())
                 self.assertEqual(posts,[] if kind in {'recover','oldcache','history','historyfailure'} else ['ZQWMD4FFZ'])
-                self.assertIn('/cr2/board',gets)
-                if kind=='refresh':self.assertGreaterEqual(gets.count('/cr2/board'),2)
+                self.assertIn('/class-rpg?tab=code',gets)
+                if kind=='refresh':self.assertGreaterEqual(gets.count('/class-rpg?tab=code'),2)
             finally:
                 release.set();window.close();self.pump(lambda:window.allow_close,6)
                 for _ in range(30):self.app.processEvents();QCoreApplication.sendPostedEvents(None,QEvent.DeferredDelete);time.sleep(.01)

@@ -10,7 +10,7 @@ import urllib.request
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
-from core import BASE, project_slug, valid_code, valid_save_code
+from core import BASE, submission_path, project_slug, valid_code, valid_save_code
 
 
 class LoginRequired(RuntimeError):
@@ -167,7 +167,7 @@ class Gateway:
 
     def open_login(self, slug):
         self.ensure()
-        self.page.goto(BASE + "/" + (project_slug(slug) if slug else ""), wait_until="domcontentloaded", timeout=25_000)
+        self.page.goto(BASE + (submission_path(slug) if slug else "/"), wait_until="domcontentloaded", timeout=25_000)
         self.page.bring_to_front()
 
     def peek_login(self):
@@ -184,7 +184,7 @@ class Gateway:
 
     def form(self, slug):
         self.ensure()
-        url = BASE + "/" + project_slug(slug)
+        url = BASE + submission_path(slug)
         response = self.page.goto(url, wait_until="domcontentloaded", timeout=25_000)
         if response and response.status >= 400:
             raise SiteError(f"맵 페이지를 열 수 없습니다 (HTTP {response.status}). 맵 주소를 확인하세요.")

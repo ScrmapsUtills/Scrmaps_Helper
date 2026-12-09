@@ -2,7 +2,7 @@
 from __future__ import annotations
 import json,secrets,time,re
 from urllib.parse import urlsplit
-from core import BASE,project_slug,valid_code,valid_save_code
+from core import BASE,submission_path,project_slug,valid_code,valid_save_code
 from web_gateway import LoginRequired,SiteError,RESULT_JS,COPY_RESULT_JS
 
 SNAPSHOT_JS=r"""(() => {
@@ -43,11 +43,14 @@ class EmbeddedGateway:
         root='/'+slug;allowed={root,root+'/board'};state=self.snapshot()
         current=urlsplit(state.get('url','')).path.rstrip('/')
         target=path or (current if state.get('host') in self.hosts and current in allowed else root)
+        if slug == "class-rpg":
+            target = root
+        destination = submission_path(slug) if slug == "class-rpg" else target
         assert target in allowed
         clean=(state.get('host') in self.hosts and current==target and state.get('field')
                and not state.get('success') and not state.get('error'))
         marker=secrets.token_hex(12)
-        self.rpc('prepare',{'url':self.base+target,'marker':marker,'force':force or not clean},10)
+        self.rpc('prepare',{'url':self.base+destination,'marker':marker,'force':force or not clean},10)
         deadline=time.monotonic()+15
         while time.monotonic()<deadline:
             if cancelled():raise SiteError('제출 전에 작업이 중지됐어요.')
@@ -55,9 +58,9 @@ class EmbeddedGateway:
             if not state or state.get('leaving')==marker:time.sleep(.05);continue
             actual=urlsplit(state.get('url','')).path.rstrip('/')
             if state.get('host') not in self.hosts:raise LoginRequired('앱 안에서 SCRMaps 로그인을 완료해 주세요.')
-            if actual==target and state.get('field'):return state,target
+            if actual==target and (slug != 'class-rpg' or urlsplit(state.get('url','')).query == 'tab=code') and state.get('field'):return state,target
             # Current SCRMaps CR2 exposes its save form on /cr2/board.
-            if actual==root and root+'/board' in state.get('links',[]) and target!=root+'/board':
+            if slug != 'class-rpg' and actual==root and root+'/board' in state.get('links',[]) and target!=root+'/board':
                 target=root+'/board';marker=secrets.token_hex(12)
                 self.rpc('prepare',{'url':self.base+target,'marker':marker,'force':True},10);continue
             if actual=='/login':raise LoginRequired('앱 안에서 로그인과 게임 닉네임 설정을 완료해 주세요.')
