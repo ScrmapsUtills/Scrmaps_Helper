@@ -12,7 +12,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import updater
 
 
-def release_data(version='1.5.4',system='win32',machine=None,payload=b'installer bytes'):
+def release_data(version='1.5.5',system='win32',machine=None,payload=b'installer bytes'):
     name=updater.asset_name(version,system,machine)
     return dict(tag_name='v'+version,draft=False,prerelease=False,assets=[dict(name=name,state='uploaded',size=len(payload),
         digest='sha256:'+hashlib.sha256(payload).hexdigest(),browser_download_url=f'https://github.com/{updater.REPOSITORY}/releases/download/v{version}/{name}')])

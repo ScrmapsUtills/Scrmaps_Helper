@@ -147,3 +147,72 @@ class EmbeddedGateway:
             raise SiteError('제출 후 세이브 코드를 읽지 못했어요. 사이트 결과를 확인해 주세요. 중복 전송하지 않았어요.')
         except LoginRequired as exc:raise SiteError('전송 후 로그인 화면으로 바뀌었어요. 사이트에서 결과를 확인해 주세요.') from exc
     def close(self):pass
+    def add_item(self, item, auth, cancelled, mark_sent):
+        """One fresh stash form and one acknowledged submission per item."""
+        if self.bridge.auth_in_progress or cancelled():
+            raise LoginRequired('계정 로그인을 확인해 주세요.')
+        url = self.base + '/class-rpg?tab=stash'
+        self.rpc('navigate', {'url': url}, 35)
+        token = secrets.token_hex(12)
+        args = json.dumps(dict(origin=self.base, item=item, auth=auth, token=token))
+        script = r"""((a, step) => {
+          if (location.origin !== a.origin || location.pathname !== '/class-rpg'
+              || new URLSearchParams(location.search).get('tab') !== 'stash') return 'away';
+          const text = document.body.innerText;
+          const success = /보관함에 들어왔습니다|Added to your stash/i.test(text);
+          if (step === 'result') {
+            if (window.__helperStash !== a.token) return 'away';
+            if (success) return 'ok';
+            const error = [...document.querySelectorAll('[role=alert],p[class*="text-red"]')]
+              .find(e => e.getClientRects().length && e.innerText.trim());
+            return error ? 'error:' + error.innerText.slice(0,200) : 'wait';
+          }
+          if (success) return 'stale';
+          const forms = [...document.forms].filter(f => f.querySelector('input[name=itemCode]')
+            && f.querySelector('input[name=saveCode]') && f.getClientRects().length);
+          if (forms.length !== 1) return 'wait';
+          const form = forms[0], i = form.elements.namedItem('itemCode'), c = form.elements.namedItem('saveCode');
+          const buttons = [...form.querySelectorAll('button')].filter(b =>
+            /^(보관함에 등록|Add to Stash)$/i.test(b.innerText.trim()) && b.getClientRects().length);
+          if (buttons.length !== 1 || i.maxLength !== a.item.length || c.maxLength !== a.auth.length) return 'wait';
+          if (step === 'fill') {
+            const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+            for (const [field,value] of [[i,a.item],[c,a.auth]]) {
+              set.call(field,value);
+              field.dispatchEvent(new Event('input',{bubbles:true}));
+              field.dispatchEvent(new Event('change',{bubbles:true}));
+            }
+            window.__helperStash = a.token;
+            return 'filled';
+          }
+          if (window.__helperStash !== a.token || i.value !== a.item || c.value !== a.auth ||
+              buttons[0].disabled || !form.checkValidity()) return 'wait';
+          if (step === 'click') buttons[0].click();
+          return 'ready';
+        })"""
+        def evaluate(step):
+            return self.rpc('evaluate', {'script': script+'('+args+','+json.dumps(step)+')'}, 10)
+        def wait_for(step, expected, seconds):
+            deadline = time.monotonic() + seconds
+            while time.monotonic() < deadline:
+                if cancelled():
+                    raise SiteError('보관함 등록을 중지했어요.')
+                state = evaluate(step) or 'wait'
+                if state == expected and (step != 'result' or self.bridge.post_seen(token)):
+                    return
+                if state.startswith('error:'):
+                    raise SiteError(state[6:])
+                if state in ('away','stale'):
+                    raise SiteError('보관함 페이지와 로그인 상태를 확인해 주세요.')
+                time.sleep(.2)
+            raise SiteError('보관함 등록 화면 또는 완료 메시지를 확인할 수 없어요.')
+        wait_for('fill','filled',12)
+        time.sleep(.25)
+        wait_for('ready','ready',4)
+        self.rpc('arm',dict(token=token,host=urlsplit(self.base).hostname,path='/class-rpg'))
+        if cancelled():
+            raise SiteError('등록을 중지했어요.')
+        mark_sent()
+        if evaluate('click') != 'ready':
+            raise SiteError('보관함 입력값을 다시 확인해 주세요.')
+        wait_for('result','ok',25)

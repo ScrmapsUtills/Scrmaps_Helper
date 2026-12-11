@@ -10,6 +10,12 @@ class Worker(threading.Thread):
         super().__init__(daemon=True)
         self.events, self.commands, self.closing = events, commands, closing
         self.reader = None
+        self.route_session = None
+        self.next_slot = 0
+        self.routes = {}
+        self.items = []
+        self.completed_batches = set()
+        self.stash_blocked = False
         self.history = None
         self.gateway = gateway or Gateway(DATA / "browser_profile")
         self.session_state = "unchecked"
@@ -145,6 +151,9 @@ class Worker(threading.Thread):
     def process_image(self, path, cfg, cancel):
         if cancel.is_set() or self.closing.is_set():
             return
+        if cfg.get('stash') and self.stash_blocked and self.route_session and self.route_session[0]==cfg.get('session'):
+            self.log('보관함 처리 중지 상태입니다. 확인 후 새 사진을 다시 불러오세요.')
+            return
         self.log(f"스크린샷 인식 중: {Path(path).name}")
         self.emit("stage",phase="reading",text="사진에서 인증번호와 맵을 찾고 있어요…")
         started=time.perf_counter();self.prepare_reader()
@@ -169,6 +178,9 @@ class Worker(threading.Thread):
         self.log(f"번호 인식 처리: {time.perf_counter()-started:.2f}초")
         if cancel.is_set() or self.closing.is_set():
             self.log("감지가 중지되어 자동 제출하지 않았습니다.")
+            return
+        if cfg.get('stash') and (not result.confident or result.project!='class-rpg'):
+            self.emit('stage',phase='review',text='보관함 코드와 맵 주소를 확인한 뒤 제출해 주세요.')
             return
         if cfg.get('auto',True) and cfg.get('project') and not mismatch:
             self.submit(result.code, cfg, before_hash, cancel=cancel)
@@ -196,6 +208,66 @@ class Worker(threading.Thread):
             self.log('추가 제출 없이 사이트에 보관된 최근 세이브 코드를 읽었습니다.')
         finally:self.emit('history',rows=self.history.list())
 
+    def begin_session(self, cfg, slug, nick):
+        session = (cfg.get('session'), slug, nick, bool(cfg.get('stash')), bool(cfg.get('dual_accounts')))
+        if session != self.route_session:
+            self.route_session = session
+            self.next_slot = 0
+            self.routes.clear()
+            self.items.clear()
+            self.completed_batches.clear()
+            self.stash_blocked = False
+
+    def route_hint(self, cfg, text=''):
+        self.emit('route_hint',session=cfg.get('session'),text=text or f'다음 제출 · 계정 {self.next_slot+1}')
+
+    def stash_code(self, code, cfg, cancel):
+        if self.stash_blocked:
+            self.emit('stage',phase='stopped',text='보관함을 확인한 뒤 자동 저장을 중지하고 다시 시작해 주세요.')
+            return
+        if len(code)==12:
+            if code not in self.items:self.items.append(code)
+            self.route_hint(cfg,f'계정 {self.next_slot+1} · 아이템 {len(self.items)}개 대기')
+            self.emit('stage',phase='watching',text='다음 아이템 또는 보관 후 받은 30자리 인증 사진을 찍어 주세요.')
+            return
+        if code in self.completed_batches:
+            self.log('이미 처리한 보관함 인증 사진입니다.')
+            return
+        if len(code)!=30 or not self.items:
+            self.emit('stage',phase='review',text='아이템 12자리 사진을 먼저 모은 뒤 새 인증 사진 30자리를 넣어 주세요.')
+            return
+        slot=self.next_slot
+        gateway=self.second_gateway if slot else self.gateway
+        db=self.history.db
+        db.execute('CREATE TABLE IF NOT EXISTS stash_uploads(owner TEXT,slot INTEGER,item TEXT,status TEXT,PRIMARY KEY(owner,slot,item))')
+        owner=cfg['nickname'].strip()
+        cancelled=lambda: cancel.is_set() or self.closing.is_set()
+        done=0
+        try:
+            for item in self.items:
+                if cancelled():return
+                key=(owner,slot,item)
+                row=db.execute('SELECT status FROM stash_uploads WHERE owner=? AND slot=? AND item=?',key).fetchone()
+                if row:
+                    if row[0]=='ok':continue
+                    if not cfg.get('retry_stash'):raise ValueError('이전 등록 결과를 보관함에서 확인하고 재제출을 선택해 주세요.')
+                self.emit('stage',phase='submitting',text=f'계정 {slot+1} · 아이템 {done+1}/{len(self.items)} 등록 중')
+                def mark_sent():
+                    with db:db.execute("INSERT OR REPLACE INTO stash_uploads VALUES(?,?,?,'check')",key)
+                gateway.add_item(item,code,cancelled,mark_sent)
+                with db:db.execute("UPDATE stash_uploads SET status='ok' WHERE owner=? AND slot=? AND item=?",key)
+                done+=1
+        except Exception as exc:
+            self.stash_blocked=True
+            self.emit('pending',auth=code,cfg=cfg,image_hash='')
+            self.emit('stage',phase='review',text=f'계정 {slot+1} · {done}개 등록 후 중지 · {exc}')
+            return
+        self.items.clear()
+        self.completed_batches.add(code)
+        if cfg.get('dual_accounts'):self.next_slot=1-slot
+        self.route_hint(cfg)
+        self.emit('stage',phase='done',text=f'계정 {slot+1} 보관함 · 새 아이템 {done}개 등록 완료')
+
     def submit(self, auth, cfg, image_hash="", retry=False, cancel=None, resuming=False):
         started=time.perf_counter()
         cancel = cancel or threading.Event()
@@ -206,13 +278,26 @@ class Worker(threading.Thread):
             if resuming:
                 self.history.put(slug,nick,auth,'paused',image_hash=image_hash)
             return
+        self.begin_session(cfg,slug,nick)
+        if cfg.get('stash'):
+            if slug!='class-rpg':raise ValueError('직업키우기 2 보관함을 선택하세요.')
+            if retry and len(auth)==30:
+                self.stash_blocked=False
+                cfg=dict(cfg,retry_stash=True)
+            self.stash_code(auth,cfg,cancel)
+            return
         if cfg.get('dual_accounts'):
-            slot=self.history.account_slot(slug,nick,auth)
+            if auth not in self.routes:
+                previous_slot=next((i for i in (0,1) if self.history.get(slug,f'{nick} · 계정 {i+1}',auth)),None)
+                self.routes[auth]=self.next_slot if previous_slot is None else previous_slot
+                if previous_slot is None:self.next_slot=1-self.next_slot
+            slot=self.routes[auth]
+            self.route_hint(cfg)
             gateway=self.second_gateway if slot else self.gateway
             record_name=f'{nick} · 계정 {slot+1}'
             previous=self.history.get(slug,record_name,auth)
             if not verified_save(previous):
-                self.emit('route_pending',slot=slot,owner=nick,project=slug)
+                self.emit('route_pending',session=cfg.get('session'),slot=slot,owner=nick,project=slug)
             cancelled=lambda:cancel.is_set() or self.closing.is_set()
             try:
                 if verified_save(previous):
@@ -233,7 +318,7 @@ class Worker(threading.Thread):
                 self.emit('stage',phase='review',text=str(exc))
                 return
             finally:self.emit('history',rows=self.history.list())
-            self.emit('routed_save',slot=slot,owner=nick,project=slug,code=code)
+            self.emit('routed_save',session=cfg.get('session'),slot=slot,owner=nick,project=slug,code=code)
             return
         previous = self.history.get(slug, nick, auth)
         if not self.active_nickname:self.active_nickname=nick

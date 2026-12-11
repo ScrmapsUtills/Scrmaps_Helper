@@ -129,6 +129,14 @@ class Window(QMainWindow):
         self.account_mode.addItems(['계정 1개 모드','계정 2개 모드'])
         self.account_mode.setCurrentIndex(int(self.cfg.get('dual_accounts') is True))
         accounts.addWidget(self.account_mode)
+        self.stash_mode=QCheckBox('직업키우기 2 보관함 자동 등록 · 아이템 사진 여러 장 → 보관 후 인증 사진 1장')
+        accounts.addWidget(self.stash_mode)
+        self.route_hint=label('두 계정은 자동 저장 시작 시 계정 1부터 묶음별로 번갈아 제출합니다.','hint')
+        accounts.addWidget(self.route_hint)
+        self.session_id=time.monotonic_ns()
+        self.stash_mode.toggled.connect(self.changed)
+        self.stash_mode.toggled.connect(lambda enabled:self.route_hint.setText(
+            '아이템 12자리 사진을 먼저 찍고 마지막에 인증 사진 30자리를 찍어 주세요.' if enabled else '다음 제출 · 계정 1'))
         self.account_rows=[]
         self.account_results={}
         self.account_request=0
@@ -173,7 +181,7 @@ class Window(QMainWindow):
         layout.addWidget(label('Helper '+APP_VERSION+' · OCR과 내장 브라우저가 설치 파일에 포함됩니다.','hint'))
         self.logs=QPlainTextEdit();self.logs.setReadOnly(True);self.logs.setMaximumBlockCount(500);self.logs.setMinimumHeight(160);layout.addWidget(self.logs,1)
         self.settings_scroll=QScrollArea();self.settings_scroll.setWidgetResizable(True);self.settings_scroll.setWidget(settings);self.tabs.addTab(self.settings_scroll,'설정')
-        self.config_widgets=[self.account_mode,self.project,self.nickname,self.folder,self.folder_button,self.auto,self.recursive]
+        self.config_widgets=[self.stash_mode,self.account_mode,self.project,self.nickname,self.folder,self.folder_button,self.auto,self.recursive]
         for widget in (self.nickname,self.folder,self.code,self.auth,self.review_project,self.project.lineEdit()):widget.setAcceptDrops(False)
         self.project.currentTextChanged.connect(self.changed);self.nickname.textChanged.connect(self.changed)
         self.bridge=BrowserBridge(self.browser);self.gateway=EmbeddedGateway(self.bridge,self.closing,**kwargs)
@@ -222,6 +230,8 @@ class Window(QMainWindow):
         self.load_accounts.setText('두 계정 최신 코드 불러오기' if dual else '최신 코드 불러오기')
 
     def account_mode_changed(self):
+        self.session_id=time.monotonic_ns()
+        self.pending_cfg=None
         self.clear_code()
         self.reset_account_results()
         if self.second_browser:
@@ -278,7 +288,10 @@ class Window(QMainWindow):
         cfg=copy.deepcopy(self.cfg);slug=self.selected();nick=self.nickname.text().strip()
         if not nick:raise ValueError('게임 닉네임을 입력해 주세요.')
         if self.account_mode.currentIndex()==1:self.second_account()
-        cfg.update(dual_accounts=self.account_mode.currentIndex()==1,project=slug,auto_map=not bool(slug),nickname=nick,folder=self.folder.text().strip(),auto=self.auto.isChecked(),recursive=self.recursive.isChecked())
+        if self.stash_mode.isChecked():
+            if slug and slug!='class-rpg':raise ValueError('보관함은 직업키우기 2를 선택해 주세요.')
+            slug='class-rpg'
+        cfg.update(session=self.session_id,stash=self.stash_mode.isChecked(),dual_accounts=self.account_mode.currentIndex()==1,project=slug,auto_map=not bool(slug),nickname=nick,folder=self.folder.text().strip(),auto=self.auto.isChecked(),recursive=self.recursive.isChecked())
         return cfg
 
     def persist(self):
@@ -290,6 +303,7 @@ class Window(QMainWindow):
         write_json(self.data/'settings.json',self.cfg)
 
     def changed(self,*_args):
+        self.session_id=time.monotonic_ns()
         self.reset_account_results()
         self.pending_cfg=None;self.pending_hash='';self.auth.clear();self.review.hide();self.clear_code()
         self.command('account',self.nickname.text())
@@ -339,10 +353,16 @@ class Window(QMainWindow):
                 self.tabs.setCurrentIndex(3);raise ValueError('설정에서 스크린샷 폴더를 한 번 선택해 주세요.')
             watch=NewFiles(Path(cfg['folder']),cfg['recursive']);self.persist()
         except Exception as exc:QMessageBox.information(self,'설정 확인',str(exc));return
+        self.session_id=time.monotonic_ns()
+        cfg['session']=self.session_id
+        self.pending_cfg=None
+        self.clear_code()
+        self.reset_account_results()
+        self.route_hint.setText('다음 제출 · 계정 1')
         cancel=threading.Event();self.watch_cancel=cancel
         self.watch_button.setText('자동 저장 중지')
         for widget in self.config_widgets:widget.setEnabled(False)
-        self.stage('watching','스타에서 인증번호 화면을 띄우고 스크린샷 키만 눌러 주세요.')
+        self.stage('watching','아이템 사진을 모두 찍고 보관 후 받은 인증 사진을 마지막에 찍어 주세요.' if cfg['stash'] else '스타에서 인증번호 화면을 띄우고 스크린샷 키만 눌러 주세요.')
         def run():
             while not cancel.wait(.25) and not self.closing.is_set():
                 try:
@@ -382,6 +402,7 @@ class Window(QMainWindow):
             auth=valid_code(self.auth.text());cfg=copy.deepcopy(self.pending_cfg) if self.pending_cfg else self.config()
             cfg['project']=project_slug(self.review_project.text() or cfg.get('project') or self.selected())
             if retry and QMessageBox.question(self,'전송 결과 확인','SCRMaps 탭에서 이전 요청 결과를 확인했나요?\n이미 전송됐을 수 있는 번호를 다시 제출합니다.')!=QMessageBox.StandardButton.Yes:return
+            if cfg.get('session',self.session_id)!=self.session_id:raise ValueError('저장 세션이 바뀌었어요. 사진을 다시 선택해 주세요.')
             self.clear_code();self.command('submit',{'auth':auth,'cfg':cfg,'image_hash':self.pending_hash,'retry':retry})
         except ValueError as exc:QMessageBox.information(self,'번호 확인',str(exc))
 
@@ -510,10 +531,13 @@ class Window(QMainWindow):
             while True:
                 kind,p=self.events.get_nowait()
                 if kind=='log':self.log(p['text'])
+                elif kind=='route_hint':
+                    if p['session']==self.session_id:self.route_hint.setText(p['text'])
                 elif kind in {'route_pending','routed_save'}:
+                    if p.get('session')!=self.session_id:continue
                     if self.account_mode.currentIndex()!=1 or self.nickname.text().strip()!=p['owner'] or self.selected() not in ('',p['project']):continue
                     slot=p['slot']
-                    if (kind=='route_pending' and slot==0) or any(project!=p['project'] for _,project in self.account_results.values()):
+                    if any(project!=p['project'] for _,project in self.account_results.values()):
                         self.reset_account_results()
                     if kind=='route_pending':
                         self.account_results.pop(slot,None)
