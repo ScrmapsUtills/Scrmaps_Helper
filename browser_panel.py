@@ -67,14 +67,14 @@ class BrowserPage(QWebEnginePage):
 
 class BrowserPanel(QWidget):
     reveal=Signal()
-    def __init__(self,storage,parent=None,base=BASE):
+    def __init__(self,storage,parent=None,base=BASE,profile_name="SCRMapsEmbedded"):
         super().__init__(parent)
         self.base=base
         self.disposing=False
         self.disposed=False
         self.dispose_callbacks=[]
         self.allowed_hosts={urlsplit(base).hostname}
-        self.profile=QWebEngineProfile('SCRMapsEmbedded',self)
+        self.profile=QWebEngineProfile(profile_name,self)
         self.profile.setPersistentStoragePath(str(storage))
         self.profile.setCachePath(str(storage/'cache'))
         self.profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)

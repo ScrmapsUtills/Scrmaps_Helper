@@ -16,7 +16,7 @@ from theme import STYLE
 from updater import UpdateClient,launch_installer
 
 AUTO='자동 인식 · 사진에서 맵 찾기'
-DEFAULTS={'folder':'','project':'','auto_map':True,'nickname':'','auto':True,'auto_submit_policy':1,'recursive':True,'maps':[], 'live_capture':False,'typing_enter_twice':False,'typing_speed':'slow','typing_overlay':False,'auto_update_check':True}
+DEFAULTS={'dual_accounts':False,'folder':'','project':'','auto_map':True,'nickname':'','auto':True,'auto_submit_policy':1,'recursive':True,'maps':[], 'live_capture':False,'typing_enter_twice':False,'typing_speed':'slow','typing_overlay':False,'auto_update_check':True}
 
 LEGACY_STYLE='''
 QWidget { background:#101722; color:#e9f1fc; font-family:"Malgun Gothic","Noto Sans CJK KR"; font-size:14px; }
@@ -124,6 +124,29 @@ class Window(QMainWindow):
         self.confirmed_prefix.textChanged.connect(self.update_resume_hint)
         self.typing_status=label('F8로 코드 입력 · F9로 중단. 키 전송 수는 게임에 실제로 입력된 글자 수와 다를 수 있어요.','hint');result.addWidget(self.typing_status)
         self.hotkey_status=label('F8/F9 감지 확인 중…','hint');result.addWidget(self.hotkey_status)
+        _,accounts=card(save_layout)
+        self.account_mode=QComboBox()
+        self.account_mode.addItems(['계정 1개 모드','계정 2개 모드'])
+        self.account_mode.setCurrentIndex(int(self.cfg.get('dual_accounts') is True))
+        accounts.addWidget(self.account_mode)
+        self.account_rows=[]
+        self.account_results={}
+        self.account_request=0
+        self.second_browser=None
+        self.second_bridge=None
+        self.account_kwargs={'base':base} if base else {}
+        for slot in range(2):
+            row=QWidget()
+            controls=QHBoxLayout(row)
+            controls.addWidget(button(f'계정 {slot+1} 로그인',lambda checked=False,i=slot:self.account_login(i)))
+            status=label('조회 전')
+            controls.addWidget(status,1)
+            choose=button('F8 입력에 사용',lambda checked=False,i=slot:self.choose_account(i))
+            controls.addWidget(choose)
+            accounts.addWidget(row)
+            self.account_rows.append((row,status,choose))
+        self.load_accounts=button('최신 코드 불러오기',self.fetch_account_codes)
+        accounts.addWidget(self.load_accounts)
         self.review,review=card(save_layout);self.review_label=label('인식 결과 확인','hint');review.addWidget(self.review_label)
         self.ocr_preview=QLabel();self.ocr_preview.setAlignment(Qt.AlignmentFlag.AlignCenter);self.ocr_preview.setMaximumHeight(130);review.addWidget(self.ocr_preview)
         self.auth_candidates=QComboBox();self.auth_candidates.setToolTip('실제로 인식된 후보입니다. 확대 원본과 비교한 뒤 선택하세요.');self.auth_candidates.activated.connect(lambda index:self.auth.setText(self.auth_candidates.itemText(index)));review.addWidget(self.auth_candidates);self.auth_candidates.hide()
@@ -164,11 +187,81 @@ class Window(QMainWindow):
         self.log('내장 브라우저로 로그인과 코드 발급을 처리합니다. 로그인 대기는 자동으로 이어집니다.')
         if sys.platform in {'win32','darwin'}:QTimer.singleShot(0,self.register_hotkeys)
         else:self.hotkey_status.setText('이 운영체제의 자동 입력은 지원하지 않습니다.')
+        self.account_mode.currentIndexChanged.connect(self.account_mode_changed)
+        self.reset_account_results()
         self.refresh_maps()
         self.toggle_typing_overlay()
         QTimer.singleShot(3000,lambda:self.check_updates() if not self.closing.is_set() and self.auto_update_check.isChecked() else None)
         self.browser.load_started=True
         QTimer.singleShot(0,lambda:self.browser.main.load(QUrl(self.browser.base+'/')) if not self.closing.is_set() else None)
+
+    def second_account(self):
+        if self.second_browser is None:
+            self.second_browser=BrowserPanel(self.data/'embedded_profile_2',profile_name='SCRMapsEmbedded2',**self.account_kwargs)
+            self.tabs.addTab(self.second_browser,'계정 2 · 로그인')
+            self.second_browser.reveal.connect(lambda:self.tabs.setCurrentWidget(self.second_browser))
+            self.second_bridge=BrowserBridge(self.second_browser)
+            self.worker.second_gateway=EmbeddedGateway(self.second_bridge,self.closing,**self.account_kwargs)
+        return self.second_browser
+
+    def account_login(self,slot):
+        browser=self.second_account() if slot else self.browser
+        self.tabs.setCurrentWidget(browser)
+        browser.login()
+
+    def reset_account_results(self):
+        self.account_request+=1
+        self.account_results.clear()
+        dual=self.account_mode.currentIndex()==1
+        for slot,(row,status,choose) in enumerate(self.account_rows):
+            row.setVisible(slot==0 or dual)
+            status.setText('조회 전')
+            choose.setEnabled(False)
+        self.load_accounts.setEnabled(True)
+        self.load_accounts.setText('두 계정 최신 코드 불러오기' if dual else '최신 코드 불러오기')
+
+    def account_mode_changed(self):
+        self.clear_code()
+        self.reset_account_results()
+        if self.second_browser:
+            self.tabs.setTabVisible(self.tabs.indexOf(self.second_browser),self.account_mode.currentIndex()==1)
+        self.cfg['dual_accounts']=self.account_mode.currentIndex()==1
+        self.persist()
+
+    def fetch_account_codes(self):
+        try:
+            slug=self.selected()
+            if not slug:raise ValueError('조회할 맵을 먼저 선택해 주세요.')
+        except ValueError as exc:
+            self.account_rows[0][1].setText(str(exc))
+            return
+        self.clear_code()
+        self.reset_account_results()
+        count=self.account_mode.currentIndex()+1
+        if count==2:self.second_account()
+        for _,status,_ in self.account_rows[:count]:status.setText('사이트 조회 중…')
+        try:self.commands.put_nowait(('account_codes',(self.account_request,slug,count)))
+        except queue.Full:
+            self.reset_account_results()
+            self.account_rows[0][1].setText('작업이 많아요. 잠시 뒤 다시 눌러 주세요.')
+            return
+        self.load_accounts.setEnabled(False)
+
+    def account_result(self,p):
+        if p['request']!=self.account_request:return
+        slot=p['slot']
+        _,status,choose=self.account_rows[slot]
+        status.setText(p['text'])
+        if p.get('code'):
+            self.account_results[slot]=(p['code'],p['project'])
+            choose.setEnabled(True)
+            if self.account_mode.currentIndex()==0:self.choose_account(slot)
+        if p['last']:self.load_accounts.setEnabled(True)
+
+    def choose_account(self,slot):
+        if slot in self.account_results:
+            code,project=self.account_results[slot]
+            self.display_save(code,project,f'계정 {slot+1}',source='existing')
 
     def command(self,name,payload=None):
         try:self.commands.put_nowait((name,payload))
@@ -194,6 +287,7 @@ class Window(QMainWindow):
         write_json(self.data/'settings.json',self.cfg)
 
     def changed(self,*_args):
+        self.reset_account_results()
         self.pending_cfg=None;self.pending_hash='';self.auth.clear();self.review.hide();self.clear_code()
         self.command('account',self.nickname.text())
 
@@ -394,6 +488,7 @@ class Window(QMainWindow):
             while True:
                 kind,p=self.events.get_nowait()
                 if kind=='log':self.log(p['text'])
+                elif kind=='account_code':self.account_result(p)
                 elif kind=='update':self.update_event(p)
                 elif kind=='live_prompt':
                     if (self.watch_cancel is p['session'] and self.live_capture.isChecked()
@@ -450,6 +545,7 @@ class Window(QMainWindow):
         if self.hotkeys:self.hotkeys.cancel.set()
         self.typer.stop()
         if self.watch_cancel:self.watch_cancel.set()
+        if self.second_bridge:self.second_bridge.close();self.second_browser.stop_loading()
         self.bridge.close();self.browser.stop_loading();self.worker.request_stop()
         self.hide();self.shutdown_deadline=time.monotonic()+2
         def closed():
@@ -463,7 +559,8 @@ class Window(QMainWindow):
             hotkey_busy=bool(self.hotkeys and self.hotkeys.thread and self.hotkeys.thread.is_alive())
             if (self.worker.is_alive() or keyboard_busy or hotkey_busy) and time.monotonic()<self.shutdown_deadline:
                 QTimer.singleShot(20,finish);return
-            self.browser.dispose(closed)
+            if self.second_browser:self.second_browser.dispose(lambda:self.browser.dispose(closed))
+            else:self.browser.dispose(closed)
         finish()
 
 

@@ -42,6 +42,29 @@ class EmbeddedBrowserTests(unittest.TestCase):
         self.update_check_patch=patch('desktop.UpdateClient.check',return_value=False)
         self.update_check_patch.start();self.addCleanup(self.update_check_patch.stop)
 
+    def test_two_sessions_and_code_selection(self):
+        from desktop import Window
+        from worker import Worker
+        from embedded_gateway import EmbeddedGateway
+        def read(gateway,slug,cancelled):
+            return 'ABCDE2345' if gateway is window.gateway else '9G5C4BA5R'
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory,patch('desktop.fetch_maps',return_value=[]),patch.object(Worker,'prepare_reader'),patch.object(Window,'register_hotkeys'),patch.object(EmbeddedGateway,'read_current',read):
+            window=Window(Path(directory),'http://127.0.0.1:9',quit_on_close=False)
+            try:
+                window.project.setCurrentText('class-rpg')
+                window.account_mode.setCurrentIndex(1)
+                window.fetch_account_codes()
+                self.pump(lambda:len(window.account_results)==2)
+                self.assertNotEqual(window.browser.profile.persistentStoragePath(),window.second_browser.profile.persistentStoragePath())
+                for slot,code in [(0,'ABCDE2345'),(1,'9G5C4BA5R')]:
+                    window.choose_account(slot)
+                    self.assertEqual(window.current_save,code)
+                window.account_mode.setCurrentIndex(0)
+                self.assertFalse(window.account_results)
+                self.assertIsNone(window.current_save)
+            finally:
+                window.close();self.pump(lambda:window.allow_close,8)
+
     def test_update_controls_and_ready_event(self):
         from desktop import Window
         from worker import Worker

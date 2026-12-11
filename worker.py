@@ -100,6 +100,18 @@ class Worker(threading.Thread):
                         self.process_image(**payload)
                     elif command == "submit":
                         self.submit(**payload)
+                    elif command == 'account_codes':
+                        request,slug,count=payload
+                        for slot in range(count):
+                            if self.closing.is_set():break
+                            gateway=self.second_gateway if slot else self.gateway
+                            try:
+                                code=gateway.read_current(slug,self.closing.is_set)
+                                detail=code
+                            except Exception as exc:
+                                code=None
+                                detail=str(exc)
+                            self.emit('account_code',request=request,slot=slot,project=slug,code=code,text=detail,last=slot==count-1)
                     elif command == "history":
                         self.emit("history", rows=self.history.list())
                     elif command == "close_browser":
