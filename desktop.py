@@ -173,7 +173,7 @@ class Window(QMainWindow):
         layout.addWidget(label('Helper '+APP_VERSION+' · OCR과 내장 브라우저가 설치 파일에 포함됩니다.','hint'))
         self.logs=QPlainTextEdit();self.logs.setReadOnly(True);self.logs.setMaximumBlockCount(500);self.logs.setMinimumHeight(160);layout.addWidget(self.logs,1)
         self.settings_scroll=QScrollArea();self.settings_scroll.setWidgetResizable(True);self.settings_scroll.setWidget(settings);self.tabs.addTab(self.settings_scroll,'설정')
-        self.config_widgets=[self.project,self.nickname,self.folder,self.folder_button,self.auto,self.recursive]
+        self.config_widgets=[self.account_mode,self.project,self.nickname,self.folder,self.folder_button,self.auto,self.recursive]
         for widget in (self.nickname,self.folder,self.code,self.auth,self.review_project,self.project.lineEdit()):widget.setAcceptDrops(False)
         self.project.currentTextChanged.connect(self.changed);self.nickname.textChanged.connect(self.changed)
         self.bridge=BrowserBridge(self.browser);self.gateway=EmbeddedGateway(self.bridge,self.closing,**kwargs)
@@ -211,6 +211,7 @@ class Window(QMainWindow):
 
     def reset_account_results(self):
         self.account_request+=1
+        self.next_f8_slot=0
         self.account_results.clear()
         dual=self.account_mode.currentIndex()==1
         for slot,(row,status,choose) in enumerate(self.account_rows):
@@ -261,6 +262,7 @@ class Window(QMainWindow):
     def choose_account(self,slot):
         if slot in self.account_results:
             code,project=self.account_results[slot]
+            self.next_f8_slot=slot
             self.display_save(code,project,f'계정 {slot+1}',source='existing')
 
     def command(self,name,payload=None):
@@ -275,7 +277,8 @@ class Window(QMainWindow):
     def config(self):
         cfg=copy.deepcopy(self.cfg);slug=self.selected();nick=self.nickname.text().strip()
         if not nick:raise ValueError('게임 닉네임을 입력해 주세요.')
-        cfg.update(project=slug,auto_map=not bool(slug),nickname=nick,folder=self.folder.text().strip(),auto=self.auto.isChecked(),recursive=self.recursive.isChecked())
+        if self.account_mode.currentIndex()==1:self.second_account()
+        cfg.update(dual_accounts=self.account_mode.currentIndex()==1,project=slug,auto_map=not bool(slug),nickname=nick,folder=self.folder.text().strip(),auto=self.auto.isChecked(),recursive=self.recursive.isChecked())
         return cfg
 
     def persist(self):
@@ -467,6 +470,21 @@ class Window(QMainWindow):
             keyboard=self.typer.backend
             self.log('입력 대상: '+keyboard.describe_target(payload['target']))
         except OSError as exc:self.typing_status.setText(str(exc));self.log(str(exc));return
+        if self.account_mode.currentIndex()==1 and self.account_results:
+            slot=self.next_f8_slot
+            if slot not in self.account_results:
+                self.typing_status.setText(f'계정 {slot+1} 코드를 기다리는 중입니다.')
+                return
+            code,slug=self.account_results[slot]
+            if self.typer.thread and self.typer.thread.is_alive():return
+            prefix=self.confirmed_prefix.text() if code==self.current_save else ''
+            if self.typer.start(code,expected_target=payload['target'],enter_twice=self.enter_twice.isChecked(),speed=self.typing_speed.currentData(),confirmed_prefix=prefix):
+                self.current_save=code
+                self.code.setText(code)
+                self.save_label.setText(f'계정 {slot+1} · /{slug}')
+                self.confirmed_prefix.clear()
+                self.next_f8_slot=1-slot
+            return
         if self.current_save:self.typer.start(self.current_save,expected_target=payload['target'],enter_twice=self.enter_twice.isChecked(),speed=self.typing_speed.currentData(),confirmed_prefix=self.confirmed_prefix.text())
         else:
             text='F8 감지됨 · 먼저 발급된 코드나 보관 기록의 코드를 선택해 주세요.'
@@ -475,7 +493,11 @@ class Window(QMainWindow):
     def select_history(self,row,_column):
         if not 0<=row<len(self.rows):return
         self.ocr_preview.clear();self.auth_candidates.clear();self.auth_candidates.hide()
-        item=self.rows[row];self.auth.setText(item['auth']);self.review_project.setText(item['project']);self.pending_hash=item['image_hash'];self.pending_cfg={'project':item['project'],'nickname':item['nickname']}
+        item=self.rows[row]
+        if (self.account_mode.currentIndex()==1 or item['nickname'].endswith((' · 계정 1',' · 계정 2'))) and not verified_save(item):
+            self.stage('review','두 계정 기록은 해당 계정으로 로그인한 뒤 원본 인증 사진을 다시 불러오세요.')
+            return
+        self.auth.setText(item['auth']);self.review_project.setText(item['project']);self.pending_hash=item['image_hash'];self.pending_cfg={'project':item['project'],'nickname':item['nickname']}
         if verified_save(item):self.display_save(item['save'],item['project'],item['nickname'],source='existing' if item['status']=='recovered' else 'issued')
         elif item['status'] in {'ok','recovered','check','submitting'}:
             self.clear_code();self.pending_cfg['auto']=True
@@ -488,10 +510,25 @@ class Window(QMainWindow):
             while True:
                 kind,p=self.events.get_nowait()
                 if kind=='log':self.log(p['text'])
+                elif kind in {'route_pending','routed_save'}:
+                    if self.account_mode.currentIndex()!=1 or self.nickname.text().strip()!=p['owner'] or self.selected() not in ('',p['project']):continue
+                    slot=p['slot']
+                    if (kind=='route_pending' and slot==0) or any(project!=p['project'] for _,project in self.account_results.values()):
+                        self.reset_account_results()
+                    if kind=='route_pending':
+                        self.account_results.pop(slot,None)
+                        self.account_rows[slot][1].setText('인증 처리 중')
+                        self.account_rows[slot][2].setEnabled(False)
+                        continue
+                    self.account_results[slot]=(p['code'],p['project'])
+                    _,status,choose=self.account_rows[slot]
+                    status.setText(p['code'])
+                    choose.setEnabled(True)
+                    self.stage('done',f"계정 {slot+1} 코드가 준비됐어요.")
                 elif kind=='account_code':self.account_result(p)
                 elif kind=='update':self.update_event(p)
                 elif kind=='live_prompt':
-                    if (self.watch_cancel is p['session'] and self.live_capture.isChecked()
+                    if (self.account_mode.currentIndex()==0 and self.watch_cancel is p['session'] and self.live_capture.isChecked()
                             and self.current_save and len(self.current_save)==p['total']
                             and getattr(self,'save_project','')=='class-rpg'):
                         self.typer.start(self.current_save,expected_target=p['target'],

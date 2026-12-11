@@ -206,6 +206,35 @@ class Worker(threading.Thread):
             if resuming:
                 self.history.put(slug,nick,auth,'paused',image_hash=image_hash)
             return
+        if cfg.get('dual_accounts'):
+            slot=self.history.account_slot(slug,nick,auth)
+            gateway=self.second_gateway if slot else self.gateway
+            record_name=f'{nick} · 계정 {slot+1}'
+            previous=self.history.get(slug,record_name,auth)
+            if not verified_save(previous):
+                self.emit('route_pending',slot=slot,owner=nick,project=slug)
+            cancelled=lambda:cancel.is_set() or self.closing.is_set()
+            try:
+                if verified_save(previous):
+                    code=previous['save']
+                elif previous and previous['status'] in {'submitting','check'}:
+                    self.emit('stage',phase='review',text=f'계정 {slot+1}의 이전 제출 결과를 사이트에서 확인해 주세요.')
+                    return
+                else:
+                    self.history.put(slug,record_name,auth,'submitting',image_hash=image_hash)
+                    code=valid_save_code(gateway.submit(slug,auth,cancelled),slug,auth)
+                    self.history.put(slug,record_name,auth,'ok',save=code,image_hash=image_hash,result_revision=SAVE_RESULT_REVISION)
+            except LoginRequired as exc:
+                self.history.put(slug,record_name,auth,'login',detail=str(exc),image_hash=image_hash)
+                self.emit('stage',phase='review',text=f'계정 {slot+1} 로그인 후 같은 사진을 다시 불러오세요.')
+                return
+            except Exception as exc:
+                self.history.put(slug,record_name,auth,'check',detail=str(exc),image_hash=image_hash)
+                self.emit('stage',phase='review',text=str(exc))
+                return
+            finally:self.emit('history',rows=self.history.list())
+            self.emit('routed_save',slot=slot,owner=nick,project=slug,code=code)
+            return
         previous = self.history.get(slug, nick, auth)
         if not self.active_nickname:self.active_nickname=nick
         safe_resume=resuming and previous and previous['status']=='login'

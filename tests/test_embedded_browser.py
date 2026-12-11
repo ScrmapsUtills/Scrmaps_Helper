@@ -59,6 +59,14 @@ class EmbeddedBrowserTests(unittest.TestCase):
                 for slot,code in [(0,'ABCDE2345'),(1,'9G5C4BA5R')]:
                     window.choose_account(slot)
                     self.assertEqual(window.current_save,code)
+                from unittest.mock import Mock
+                window.next_f8_slot=0
+                window.typer.backend=Mock();window.typer.backend.describe_target.return_value='StarCraft'
+                with patch.object(window.typer,'start',side_effect=[False,True,True]) as start:
+                    for _ in range(3):
+                        window.hotkey_pressed({'key':'F8','target':(1,2)})
+                    self.assertEqual([c.args[0] for c in start.call_args_list],['ABCDE2345','ABCDE2345','9G5C4BA5R'])
+
                 window.account_mode.setCurrentIndex(0)
                 self.assertFalse(window.account_results)
                 self.assertIsNone(window.current_save)

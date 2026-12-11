@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 BASE = "https://www.scrmaps.com"
-APP_VERSION = "1.5.2"
+APP_VERSION = "1.5.3"
 SAVE_RESULT_REVISION = 2
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".pcx", ".tga", ".webp"}
 CODE_RE = re.compile(r"[A-HJ-NP-Z2-9]{5,64}\Z")
@@ -163,6 +163,18 @@ class History:
         if 'result_revision' not in {row[1] for row in self.db.execute('PRAGMA table_info(runs)')}:
             self.db.execute('ALTER TABLE runs ADD COLUMN result_revision INTEGER NOT NULL DEFAULT 0')
         self.db.commit()
+
+    def account_slot(self, project, nickname, auth):
+        # Reserve once, before network I/O. A repeated screenshot or retry keeps its owner.
+        with self.db:
+            self.db.execute("""CREATE TABLE IF NOT EXISTS account_routes (
+                project TEXT, nickname TEXT, auth TEXT, slot INTEGER NOT NULL,
+                PRIMARY KEY(project,nickname,auth))""")
+            self.db.execute("""INSERT OR IGNORE INTO account_routes
+                SELECT ?,?,?,count(*) % 2 FROM account_routes WHERE project=? AND nickname=?""",
+                (project,nickname,auth,project,nickname))
+            return self.db.execute("SELECT slot FROM account_routes WHERE project=? AND nickname=? AND auth=?",
+                                   (project,nickname,auth)).fetchone()[0]
 
     def get(self, project, nickname, auth):
         row = self.db.execute("SELECT * FROM runs WHERE project=? AND nickname=? AND auth=?", (project,nickname,auth)).fetchone()
