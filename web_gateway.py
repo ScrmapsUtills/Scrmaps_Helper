@@ -44,11 +44,13 @@ class MapParser(HTMLParser):
 
 
 def fetch_maps():
-    request = urllib.request.Request(BASE + "/", headers={"User-Agent":"SCRMapsHelper/1.0 (personal desktop helper)"})
+    request = urllib.request.Request(BASE + "/maps", headers={"User-Agent":"SCRMapsHelper/1.0 (personal desktop helper)"})
     with urllib.request.urlopen(request, timeout=15) as response:
         html = response.read(3_000_000).decode("utf-8")
     parser = MapParser()
     parser.feed(html)
+    if not parser.cards:
+        raise SiteError("SCRMaps에서 게임 목록을 찾지 못했어요.")
     return [{"slug":slug,"name":name} for slug,name in parser.cards.items()]
 
 

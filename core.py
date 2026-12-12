@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 BASE = "https://www.scrmaps.com"
-APP_VERSION = "1.5.4"
+APP_VERSION = "1.5.5"
 SAVE_RESULT_REVISION = 2
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".pcx", ".tga", ".webp"}
 CODE_RE = re.compile(r"[A-HJ-NP-Z2-9]{5,64}\Z")

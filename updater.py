@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -95,9 +96,7 @@ def fetch_release():
                 raise ValueError('업데이트 응답이 너무 커요.')
             return parse_release(json.loads(raw))
     except urllib.error.HTTPError as exc:
-        if exc.code == 404:
-            return None
-        raise
+        raise ValueError(f'GitHub 버전 조회 실패 (HTTP {exc.code}). 잠시 후 다시 시도해 주세요.') from exc
 
 
 def verify_download(path, release):
@@ -135,15 +134,24 @@ def download(release, folder, cancel, progress=lambda *_: None):
 
 
 def windows_script():
-    return r'''param([int]$ParentId,[string]$Installer,[string]$Executable,[string]$ExpectedHash,[string]$Log)
+    return r'''param([int]$ParentId,[string]$Installer,[string]$Executable,[string]$ExpectedHash,[string]$Log,[int]$RestartApp)
 $ErrorActionPreference = 'Stop'
 try {
-    if ((Get-FileHash -LiteralPath $Installer -Algorithm SHA256).Hash.ToLowerInvariant() -ne $ExpectedHash) { throw 'Installer checksum mismatch' }
+    'Waiting for Helper to close' | Set-Content -LiteralPath $Log -Encoding utf8
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $stream = [System.IO.File]::OpenRead($Installer)
+    try {
+        $actual = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant()
+    } finally {
+        $stream.Dispose()
+        $sha.Dispose()
+    }
+    if ($actual -ne $ExpectedHash) { throw 'Installer checksum mismatch' }
     $appProcess = Get-Process -Id $ParentId -ErrorAction SilentlyContinue
     if ($appProcess -and -not $appProcess.WaitForExit(60000)) { throw 'Helper did not close; update cancelled' }
     $setup = Start-Process -FilePath $Installer -ArgumentList '/S' -WindowStyle Hidden -PassThru -Wait
     if ($setup.ExitCode -ne 0) { throw "Setup failed: $($setup.ExitCode)" }
-    Start-Process -FilePath $Executable
+    if ($RestartApp) { Start-Process -FilePath $Executable }
     'Update installed successfully' | Set-Content -LiteralPath $Log -Encoding utf8
 } catch {
     $_ | Out-String | Set-Content -LiteralPath $Log -Encoding utf8
@@ -188,7 +196,7 @@ test "$identifier" = 'io.scrmapshelper.desktop'
 '''
 
 
-def launch_installer(path, release, data_folder):
+def launch_installer(path, release, data_folder, restart=True):
     """Start an independent OS helper; caller closes Qt gracefully afterwards."""
     verify_download(path, release)
     work = Path(data_folder) / 'updates' / ('install-' + uuid.uuid4().hex)
@@ -199,9 +207,27 @@ def launch_installer(path, release, data_folder):
             raise ValueError('설치된 Helper에서 업데이트하세요. 내려받은 Setup을 직접 실행해도 됩니다.')
         script = work / 'install.ps1';script.write_text(windows_script(), encoding='utf-8-sig')
         powershell = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
-        subprocess.Popen([str(powershell), '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', str(script),
-                          '-ParentId', str(os.getpid()), '-Installer', str(path), '-Executable', str(executable), '-ExpectedHash', release.sha256, '-Log', str(work/'install.log')],
-                         creationflags=subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS, close_fds=True)
+        log = work / 'install.log'
+        # Let Windows PowerShell resolve its own built-in modules even when
+        # Helper was launched from a different PowerShell installation.
+        environment = os.environ.copy()
+        environment.pop('PSModulePath', None)
+        with (work / 'startup.log').open('wb') as output:
+            process = subprocess.Popen(
+                [str(powershell), '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+                 '-WindowStyle', 'Hidden', '-File', str(script), '-ParentId', str(os.getpid()),
+                 '-Installer', str(path), '-Executable', str(executable), '-ExpectedHash', release.sha256,
+                 '-Log', str(log), '-RestartApp', str(int(restart))],
+                cwd=work, env=environment, stdout=output, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                creationflags=subprocess.CREATE_NO_WINDOW, close_fds=True)
+        deadline = time.monotonic() + 5
+        while not log.exists():
+            if process.poll() is not None:
+                raise OSError(f'설치 도우미 실행 실패 · {work / "startup.log"}')
+            if time.monotonic() >= deadline:
+                process.terminate()
+                raise OSError(f'설치 도우미 시작 시간 초과 · 설치 파일: {path}')
+            time.sleep(.05)
     elif sys.platform == 'darwin':
         target = executable.parents[2]
         if target.suffix != '.app' or '/Volumes/' in str(target) or 'AppTranslocation' in str(target) or not os.access(target.parent, os.W_OK):
@@ -223,18 +249,20 @@ class UpdateClient:
             if self.busy or self.closing.is_set():return False
             self.busy = True
         def run():
-            try:work()
+            try:result = work()
             except Exception as exc:
-                if not self.closing.is_set():self.events.put(('update', {'state':'error','text':'업데이트를 완료하지 못했어요: '+str(exc)}))
+                result = {'state':'error','text':'업데이트를 완료하지 못했어요: '+str(exc)}
             finally:
                 with self.lock:self.busy = False
+            if not self.closing.is_set():
+                self.events.put(('update', result))
         threading.Thread(target=run, daemon=True, name='Update').start();return True
 
     def check(self):
         def work():
             release = fetch_release()
-            self.events.put(('update', {'state':'available' if release else 'current', 'release':release,
-                'text':f'새 버전 {release.version}을 설치할 수 있어요.' if release else '현재 설치된 버전이 최신입니다.'}))
+            return {'state':'available' if release else 'current', 'release':release,
+                'text':f'새 버전 {release.version}을 설치할 수 있어요.' if release else '현재 설치된 버전이 최신입니다.'}
         return self._start(work)
 
     def prepare(self, release):
@@ -245,5 +273,5 @@ class UpdateClient:
                 if percent != last[0]:
                     last[0] = percent;self.events.put(('update', {'state':'downloading','text':f'업데이트 다운로드 중 · {percent}%'}))
             path = download(release, self.data/'updates'/release.version, self.closing, progress)
-            self.events.put(('update', {'state':'ready','release':release,'path':str(path),'text':'설치 파일 검증 완료 · 업데이트를 준비합니다.'}))
+            return {'state':'ready','release':release,'path':str(path),'text':'설치 파일 검증 완료 · 업데이트를 준비합니다.'}
         return self._start(work)

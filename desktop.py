@@ -16,7 +16,7 @@ from theme import STYLE
 from updater import UpdateClient,launch_installer
 
 AUTO='자동 인식 · 사진에서 맵 찾기'
-DEFAULTS={'dual_accounts':False,'folder':'','project':'','auto_map':True,'nickname':'','auto':True,'auto_submit_policy':1,'recursive':True,'maps':[], 'live_capture':False,'typing_enter_twice':False,'typing_speed':'slow','typing_overlay':False,'auto_update_check':True}
+DEFAULTS={'dual_accounts':False,'folder':'','project':'','auto_map':True,'nickname':'','auto':True,'auto_submit_policy':1,'recursive':True,'maps':[], 'live_capture':False,'typing_enter_twice':False,'typing_speed':'slow','typing_overlay':False,'auto_update_check':True,'install_on_exit':False}
 
 LEGACY_STYLE='''
 QWidget { background:#101722; color:#e9f1fc; font-family:"Malgun Gothic","Noto Sans CJK KR"; font-size:14px; }
@@ -90,9 +90,9 @@ class Window(QMainWindow):
         self.tabs=QTabWidget();body.addWidget(self.tabs,1)
         save_page=QWidget();save_layout=QVBoxLayout(save_page);save_layout.setContentsMargins(0,16,0,0);save_layout.setSpacing(14)
         scroll=QScrollArea();self.save_scroll=scroll;scroll.setWidgetResizable(True);scroll.setWidget(save_page);self.tabs.addTab(scroll,'자동 저장')
-        choices=QHBoxLayout();choices.setSpacing(16);left=QVBoxLayout();left.addWidget(label('플레이할 맵','hint'));self.project=QComboBox();self.project.setEditable(True);left.addWidget(self.project);choices.addLayout(left,3)
+        choices=QHBoxLayout();choices.setSpacing(16);left=QVBoxLayout();left.addWidget(label('플레이할 맵','hint'));self.project=QComboBox();self.project.setMaxVisibleItems(12);left.addWidget(self.project);choices.addLayout(left,3)
         right=QVBoxLayout();right.addWidget(label('게임 닉네임','hint'));self.nickname=QLineEdit(self.cfg['nickname']);self.nickname.setPlaceholderText('스타에서 사용하는 닉네임');right.addWidget(self.nickname);choices.addLayout(right,2);save_layout.addLayout(choices)
-        self.set_maps(self.cfg['maps']);self.project.setCurrentText(AUTO if self.cfg['auto_map'] else self.cfg['project'])
+        self.set_maps(self.cfg['maps'])
         _,state=card(save_layout)
         steps=QHBoxLayout();steps.setSpacing(10);self.steps=[]
         for title in ('01  스크린샷 대기','02  번호 인식','03  코드 발급'):
@@ -173,6 +173,17 @@ class Window(QMainWindow):
         row=QHBoxLayout();row.addWidget(button('맵 목록 새로고침',self.refresh_maps));row.addWidget(button('기록 폴더 열기',lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.data)))));row.addStretch();layout.addLayout(row)
         layout.addWidget(button('키 입력 권한 확인',self.keyboard_permissions))
         self.auto_update_check=QCheckBox('프로그램 시작 시 새 버전 자동 확인');self.auto_update_check.setChecked(self.cfg['auto_update_check'] is not False);layout.addWidget(self.auto_update_check)
+        self.install_on_exit = QCheckBox('새 버전 자동 다운로드 후 프로그램 종료 시 설치')
+        self.install_on_exit.setVisible(sys.platform == 'win32')
+        self.install_on_exit.setChecked(sys.platform == 'win32' and self.cfg['install_on_exit'] is True)
+        self.install_on_exit.setEnabled(self.auto_update_check.isChecked())
+        self.auto_update_check.toggled.connect(self.install_on_exit.setEnabled)
+        self.install_on_exit.toggled.connect(self.persist)
+        self.install_on_exit.toggled.connect(self.prepare_automatic_update)
+        self.auto_update_check.toggled.connect(self.prepare_automatic_update)
+        layout.addWidget(self.install_on_exit)
+        self.pending_update = None
+        self.background_update = False
         self.update_status=label('현재 버전 '+APP_VERSION+' · GitHub 정식 배포본에서 업데이트를 확인합니다.','hint');layout.addWidget(self.update_status)
         row=QHBoxLayout();self.update_check_button=button('업데이트 확인',self.check_updates);row.addWidget(self.update_check_button)
         self.update_install_button=button('업데이트 설치 및 재시작',self.install_update);self.update_install_button.setEnabled(False);row.addWidget(self.update_install_button);row.addStretch();layout.addLayout(row)
@@ -182,8 +193,8 @@ class Window(QMainWindow):
         self.logs=QPlainTextEdit();self.logs.setReadOnly(True);self.logs.setMaximumBlockCount(500);self.logs.setMinimumHeight(160);layout.addWidget(self.logs,1)
         self.settings_scroll=QScrollArea();self.settings_scroll.setWidgetResizable(True);self.settings_scroll.setWidget(settings);self.tabs.addTab(self.settings_scroll,'설정')
         self.config_widgets=[self.stash_mode,self.account_mode,self.project,self.nickname,self.folder,self.folder_button,self.auto,self.recursive]
-        for widget in (self.nickname,self.folder,self.code,self.auth,self.review_project,self.project.lineEdit()):widget.setAcceptDrops(False)
-        self.project.currentTextChanged.connect(self.changed);self.nickname.textChanged.connect(self.changed)
+        for widget in (self.nickname,self.folder,self.code,self.auth,self.review_project,self.project):widget.setAcceptDrops(False)
+        self.project.currentIndexChanged.connect(self.changed);self.nickname.textChanged.connect(self.changed)
         self.bridge=BrowserBridge(self.browser);self.gateway=EmbeddedGateway(self.bridge,self.closing,**kwargs)
         self.worker=Worker(self.events,self.commands,self.closing,self.gateway,self.cfg['nickname'])
         # Give the worker a user-data path without changing the application's
@@ -281,8 +292,7 @@ class Window(QMainWindow):
 
     def log(self,text):self.logs.appendPlainText(time.strftime('%H:%M:%S  ')+text)
     def selected(self):
-        value=self.project.currentText().strip()
-        return '' if value in {'',AUTO} else project_slug(value.split(' | ')[-1])
+        return self.project.currentData() or ''
 
     def config(self):
         cfg=copy.deepcopy(self.cfg);slug=self.selected();nick=self.nickname.text().strip()
@@ -297,6 +307,7 @@ class Window(QMainWindow):
     def persist(self):
         self.cfg.update(folder=self.folder.text().strip(),nickname=self.nickname.text().strip(),auto=self.auto.isChecked(),recursive=self.recursive.isChecked())
         self.cfg.update(live_capture=self.live_capture.isChecked(),typing_enter_twice=self.enter_twice.isChecked(),typing_speed=self.typing_speed.currentData(),typing_overlay=self.overlay_option.isChecked())
+        self.cfg['install_on_exit'] = self.install_on_exit.isChecked()
         self.cfg['auto_update_check']=self.auto_update_check.isChecked()
         try:self.cfg.update(project=self.selected(),auto_map=not bool(self.selected()))
         except ValueError:pass
@@ -309,9 +320,33 @@ class Window(QMainWindow):
         self.command('account',self.nickname.text())
 
     def set_maps(self,maps):
-        current=self.project.currentText();self.project.blockSignals(True);self.project.clear();self.project.addItem(AUTO)
-        for item in maps:self.project.addItem(f"{item['name']}  |  {item['slug']}")
-        self.project.setCurrentText(current or AUTO);self.project.blockSignals(False);self.cfg['maps']=maps
+        current = self.selected()
+        if not self.project.count() and not self.cfg['auto_map']:
+            try:
+                current = project_slug(self.cfg['project'])
+            except (ValueError, AttributeError):
+                current = ''
+        games = {}
+        for item in maps or []:
+            try:
+                slug = project_slug(item['slug'])
+                name = item['name'].strip()
+            except (KeyError, ValueError, TypeError, AttributeError):
+                continue
+            if name:
+                games[slug] = name
+        if not games and self.project.count():
+            return
+        self.project.blockSignals(True)
+        self.project.clear()
+        self.project.addItem(AUTO, '')
+        for slug, name in games.items():
+            self.project.addItem(name, slug)
+        if current and current not in games:
+            self.project.addItem('기존 선택 · ' + current, current)
+        self.project.setCurrentIndex(self.project.findData(current))
+        self.project.blockSignals(False)
+        self.cfg['maps'] = [dict(slug=slug, name=name) for slug, name in games.items()]
 
     def refresh_maps(self):
         def run():
@@ -463,22 +498,55 @@ class Window(QMainWindow):
         if self.updater.check():
             self.update_status.setText('새 버전 확인 중…');self.update_check_button.setEnabled(False);self.update_install_button.setEnabled(False);self.update_banner.setEnabled(False)
 
+    def prepare_automatic_update(self):
+        if (self.auto_update_check.isChecked() and self.install_on_exit.isChecked()
+                and self.available_release and not self.pending_update and self.update_install_button.isEnabled()):
+            self.background_update = True
+            self.install_update()
+
     def install_update(self):
+        if self.pending_update:
+            self.background_update = False
+            self.update_event(self.pending_update)
+            return
         if self.available_release and self.updater.prepare(self.available_release):
             self.update_status.setText('업데이트 다운로드를 시작합니다.');self.update_install_button.setEnabled(False);self.update_check_button.setEnabled(False);self.update_banner.setEnabled(False)
+        else:
+            self.background_update = False
 
     def update_event(self,p):
         self.update_status.setText(p['text'])
         state=p['state']
+        if state in {'available', 'current'}:
+            self.pending_update = None
+        if state == 'error':
+            self.background_update = False
         if state=='available':
             self.available_release=p['release'];self.update_banner.setText('새 버전 '+self.available_release.version+' · 업데이트 설치 및 재시작');self.update_banner.show()
         elif state=='current':self.available_release=None;self.update_banner.hide()
         if state in {'available','current','error'}:
             self.update_check_button.setEnabled(True);self.update_install_button.setEnabled(self.available_release is not None);self.update_banner.setEnabled(True);self.log(p['text'])
+        if state == 'available':
+            self.prepare_automatic_update()
+        elif state == 'downloading':
+            self.update_banner.setText(p['text'])
+        elif state == 'error' and self.available_release:
+            self.update_banner.setText('업데이트 재시도 · ' + self.available_release.version)
         if state=='ready':
+            if self.background_update:
+                self.background_update = False
+                self.pending_update = p
+                self.update_status.setText('다운로드 완료 · 종료 시 자동 설치 옵션을 켜 두면 종료할 때 설치합니다.')
+                self.update_banner.setText('새 버전 준비 완료 · 지금 설치 및 재시작')
+                self.update_install_button.setEnabled(True)
+                self.update_banner.setEnabled(True)
+                return
             try:
                 # Save before starting the helper so the shutdown is reviewable and recoverable.
-                self.persist();launch_installer(Path(p['path']),p['release'],self.data);self.close()
+                self.persist()
+                launch_installer(Path(p['path']),p['release'],self.data)
+                self.pending_update = None
+                self.close()
             except (OSError,ValueError) as exc:
                 self.update_event({'state':'error','text':str(exc)})
 
@@ -598,6 +666,13 @@ class Window(QMainWindow):
         if self.allow_close:event.accept();return
         event.ignore()
         if self.shutdown_started:return
+        if self.pending_update and self.auto_update_check.isChecked() and self.install_on_exit.isChecked():
+            update = self.pending_update
+            self.pending_update = None
+            try:
+                launch_installer(Path(update['path']), update['release'], self.data, restart=False)
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(self, '자동 업데이트 실패', str(exc))
         self.shutdown_started=True
         self.typing_overlay.hide()
         self.closing.set();self.timer.stop()

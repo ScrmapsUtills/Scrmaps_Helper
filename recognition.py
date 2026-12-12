@@ -283,11 +283,31 @@ class Reader:
         if not agree:
             readings += [self.observe(padded(narrow(soft,.55))),self.observe(padded(views[0][0],True))]
         code,alternatives,uncertain,_,score=rank_readings(readings)
+        if not agree and len(code) == 30:
+            strong = [item.code for item in readings if item.strong()]
+            if strong.count(code) >= 2 and set(strong) == {code}:
+                check = self.observe(padded(narrow(soft, .8)))
+                agree = check.strong() and check.code == code
         return dict(code=code,alternatives=alternatives,uncertain=uncertain,trusted=bool(agree),score=score,
                     uppercase=any(r.text and r.text==r.text.upper() for r in readings))
 
     def read_fast(self,path):
         return self.read(path,_fast=True)
+
+    def soft_url(self, source, box):
+        # Small anti-aliased URLs lose the strokes of "m" in a binary mask.
+        x, y, w, h = box
+        crop = np.asarray(source.crop((x, y, x+w, y+h)), dtype=np.float32)
+        cyan = np.minimum(crop[:, :, 1], crop[:, :, 2]) - crop[:, :, 0]
+        gray = np.uint8(255 - np.clip(cyan * 1.3, 0, 255))
+        first = self.observe(padded(narrow(gray, .8)))
+        slug = url_project(first.text)
+        if not slug or first.score < .88:
+            return "", 0.
+        second = self.observe(padded(narrow(gray, .65)))
+        if url_project(second.text) != slug or second.score < .88:
+            return "", 0.
+        return slug, min(first.score, second.score)
 
     def read(self, path, _legacy_roi=None, _fast=False):
         with Image.open(path) as source:
@@ -295,22 +315,30 @@ class Reader:
                 raise ValueError("이미지가 너무 큽니다. 게임 스크린샷을 선택하세요.")
             source = ImageOps.exif_transpose(source).convert("RGB")
         green, cyan = color_masks(source)
+        # Remove the resource bar before grouping glyphs, even if OCR
+        # would interpret one of its digits as a letter.
+        height, width = green.shape
+        green[:round(height * .08), round(width * .60):] = 0
         urls = []
         for box in line_boxes(cyan, min_width=85):
             text, score = self.line(cyan, box, 3)
             slug = url_project(text)
-            if not slug or score < .88:
-                continue
-            other, other_score = (text,score) if _fast else self.line(cyan, box, 4)
-            if url_project(other) == slug and other_score >= .88:
-                urls.append((slug, box, min(score, other_score)))
+            if slug and score >= .88:
+                other, other_score = (text,score) if _fast else self.line(cyan, box, 4)
+                if url_project(other) == slug and other_score >= .88:
+                    urls.append((slug, box, min(score, other_score)))
+                    continue
+            recovered, confidence = self.soft_url(source, box)
+            if recovered and (not slug or slug == recovered):
+                urls.append((recovered, box, confidence))
         boxes = list(dict.fromkeys(part for box in line_boxes(green) for part in auth_boxes(green,box)))
         anchored_boxes = [b for b in boxes if any(linked(b, u[1]) for u in urls)]
-        boxes = anchored_boxes if anchored_boxes else boxes
+        if _fast or urls:
+            boxes = anchored_boxes
         candidates = []
         for box in boxes:
             row = self.read_code_fast(source,green,box) if _fast else self.read_code(source, green, box)
-            if not row['code']:
+            if not row['code'] or row['code'].isdigit():
                 continue
             anchors = [entry for entry in urls if linked(box, entry[1])]
             if not anchors and not row.get('uppercase', False):
@@ -325,6 +353,8 @@ class Reader:
         candidates.sort(key=lambda c: (c['trusted'], c['score']), reverse=True)
         best = candidates[0]
         unique = {(c['code'], c['project']) for c in candidates}
+        if _fast and (len(unique) != 1 or not best['project']):
+            return Recognition(message="인증 코드와 맵 주소가 한 쌍만 보이도록 다시 찍어 주세요.")
         certain = best['trusted'] and len(unique) == 1
         alternatives = list(dict.fromkeys(code for c in candidates for code in c['alternatives']))
         reason = "번호 전체·글자별·부분 구간 검사가 일치했어요."

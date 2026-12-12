@@ -41,6 +41,14 @@ class RecognitionTests(unittest.TestCase):
         self.assertEqual((result.code,result.project),("ZQWMD4FFZ","testmap"))
         self.assertTrue(result.confident)
 
+    def test_small_url_recovered_only_when_soft_views_agree(self):
+        correct = Reading("www.SCRMaps.com/CR2", .99)
+        other = Reading("www.SCRMaps.com/other", .99)
+        for last, expected in [(correct, "class-rpg"), (other, "")]:
+            with patch.object(self.reader, "observe", side_effect=[correct, last]):
+                result = self.read(urls=[(self.url_box, "www.SCRMaps.cort/CR2")])
+                self.assertEqual(result.project, expected)
+
     def test_disagreement_requires_review(self):
         self.assertFalse(self.read(second="ZQWMD4FF2").confident)
         self.assertFalse(self.read(score=.88).confident)
@@ -88,7 +96,27 @@ class RecognitionTests(unittest.TestCase):
         self.assertFalse(linked((650,130,100,20),self.url_box))
 
     def test_numeric_resource_like_string_requires_review(self):
-        self.assertFalse(self.read(first="234567892",second="234567892").confident)
+        self.assertEqual(self.read(first="234567892",second="234567892").code, "")
+
+    def test_auto_requires_a_linked_code_even_with_a_selected_map(self):
+        with patch("recognition.line_boxes", side_effect=[[], [self.code_box]]), \
+             patch.object(self.reader, "read_code_fast") as recognize:
+            self.assertEqual(self.reader.read_fast(self.image).code, "")
+            recognize.assert_not_called()
+
+    def test_resource_bar_is_removed_before_ocr(self):
+        import cv2
+        for width, height in [(800, 600), (1920, 1080)]:
+            with self.subTest(width=width):
+                pixels = np.zeros((height, width, 3), dtype=np.uint8)
+                cv2.putText(pixels, "234567892", (int(width*.72), int(height*.05)),
+                            cv2.FONT_HERSHEY_SIMPLEX, height/900, (0,255,0), 2)
+                Image.fromarray(pixels).save(self.image)
+                from recognition import line_boxes
+                self.assertTrue(line_boxes(pixels[:, :, 1]))
+                with patch.object(self.reader, "read_code") as recognize:
+                    self.assertEqual(self.reader.read(self.image).code, "")
+                    recognize.assert_not_called()
 
 
 class CharacterVerificationTests(unittest.TestCase):

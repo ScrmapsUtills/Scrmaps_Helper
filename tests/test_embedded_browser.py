@@ -51,7 +51,11 @@ class EmbeddedBrowserTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory,patch('desktop.fetch_maps',return_value=[]),patch.object(Worker,'prepare_reader'),patch.object(Window,'register_hotkeys'),patch.object(EmbeddedGateway,'read_current',read):
             window=Window(Path(directory),'http://127.0.0.1:9',quit_on_close=False)
             try:
-                window.project.setCurrentText('class-rpg')
+                window.set_maps([dict(name='직업키우기 2',slug='class-rpg')])
+                self.assertFalse(window.project.isEditable())
+                window.project.setCurrentText('직업키우기 2')
+                window.set_maps([dict(name='테스트',slug='test'),dict(name='직업키우기 2',slug='class-rpg')])
+                self.assertEqual(window.selected(),'class-rpg')
                 window.account_mode.setCurrentIndex(1)
                 window.fetch_account_codes()
                 self.pump(lambda:len(window.account_results)==2)
@@ -81,6 +85,7 @@ class EmbeddedBrowserTests(unittest.TestCase):
             window=Window(Path(directory),'http://127.0.0.1:9',quit_on_close=False);window.show()
             try:
                 self.assertTrue(window.auto_update_check.isChecked())
+                self.assertFalse(window.install_on_exit.isChecked())
                 release=Release('1.5.1','Setup.exe','https://github.com/example','12','a'*64)
                 window.update_event({'state':'available','release':release,'text':'새 버전'})
                 self.assertFalse(window.update_banner.isHidden());self.assertTrue(window.update_install_button.isEnabled())
@@ -91,6 +96,16 @@ class EmbeddedBrowserTests(unittest.TestCase):
                 with patch('desktop.launch_installer') as launch,patch.object(window,'close') as close:
                     window.update_event({'state':'ready','release':release,'path':str(Path(directory)/'Setup.exe'),'text':'준비됨'})
                     launch.assert_called_once();close.assert_called_once()
+                if sys.platform == 'win32':
+                    window.update_event({'state':'current','text':'최신'})
+                    window.install_on_exit.setChecked(True)
+                    with patch.object(window.updater,'prepare',return_value=True) as prepare:
+                        window.update_event({'state':'available','release':release,'text':'새 버전'})
+                        prepare.assert_called_once_with(release)
+                    with patch('desktop.launch_installer') as launch:
+                        window.update_event({'state':'ready','release':release,'path':'Setup.exe','text':'준비됨'})
+                        launch.assert_not_called()
+                        self.assertIsNotNone(window.pending_update)
                 window.auto_update_check.setChecked(False)
                 self.assertFalse(json.loads((Path(directory)/'settings.json').read_text(encoding='utf-8'))['auto_update_check'])
                 window.update_event({'state':'current','text':'최신'});self.assertTrue(window.update_banner.isHidden())
