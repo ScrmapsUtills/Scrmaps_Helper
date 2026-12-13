@@ -1,5 +1,6 @@
 """Submit through the visible Qt page, using form readiness and fresh results."""
 from __future__ import annotations
+from language import tr
 import json,secrets,time,re
 from urllib.parse import urlsplit
 from core import BASE,submission_path,project_slug,valid_code,valid_save_code
@@ -53,28 +54,28 @@ class EmbeddedGateway:
         self.rpc('prepare',{'url':self.base+destination,'marker':marker,'force':force or not clean},10)
         deadline=time.monotonic()+15
         while time.monotonic()<deadline:
-            if cancelled():raise SiteError('제출 전에 작업이 중지됐어요.')
+            if cancelled():raise SiteError(tr('제출 전에 작업이 중지됐어요.'))
             state=self.snapshot()
             if not state or state.get('leaving')==marker:time.sleep(.05);continue
             actual=urlsplit(state.get('url','')).path.rstrip('/')
-            if state.get('host') not in self.hosts:raise LoginRequired('앱 안에서 SCRMaps 로그인을 완료해 주세요.')
+            if state.get('host') not in self.hosts:raise LoginRequired(tr('앱 안에서 SCRMaps 로그인을 완료해 주세요.'))
             if actual==target and (slug != 'class-rpg' or urlsplit(state.get('url','')).query == 'tab=code') and state.get('field'):return state,target
             # Current SCRMaps CR2 exposes its save form on /cr2/board.
             if slug != 'class-rpg' and actual==root and root+'/board' in state.get('links',[]) and target!=root+'/board':
                 target=root+'/board';marker=secrets.token_hex(12)
                 self.rpc('prepare',{'url':self.base+target,'marker':marker,'force':True},10);continue
-            if actual=='/login':raise LoginRequired('앱 안에서 로그인과 게임 닉네임 설정을 완료해 주세요.')
+            if actual=='/login':raise LoginRequired(tr('앱 안에서 로그인과 게임 닉네임 설정을 완료해 주세요.'))
             if actual==target and state.get('ready')=='complete':
-                if '404' in state.get('title',''):raise SiteError('맵 페이지가 없어요. 맵 주소를 확인해 주세요.')
+                if '404' in state.get('title',''):raise SiteError(tr('맵 페이지가 없어요. 맵 주소를 확인해 주세요.'))
                 h=state.get('header','').lower()
                 if any(x in h for x in ['로그인','sign in','log in']) and not any(x in h for x in ['로그아웃','sign out','log out']):
-                    raise LoginRequired('앱 안에서 로그인을 완료해 주세요.')
+                    raise LoginRequired(tr('앱 안에서 로그인을 완료해 주세요.'))
             time.sleep(.05)
-        raise SiteError('인증번호 입력창을 찾지 못했어요. 사이트의 맵 화면을 확인해 주세요.')
+        raise SiteError(tr('인증번호 입력창을 찾지 못했어요. 사이트의 맵 화면을 확인해 주세요.'))
 
     def read_current(self,slug,cancelled=lambda:False):
         slug=project_slug(slug)
-        if self.bridge.auth_in_progress:raise LoginRequired('로그인을 완료하면 보관된 코드를 읽습니다.')
+        if self.bridge.auth_in_progress:raise LoginRequired(tr('로그인을 완료하면 보관된 코드를 읽습니다.'))
         state,_=self.ready_form(slug,cancelled,force=True)
         deadline=time.monotonic()+3;token=secrets.token_hex(12);copy_tried=False
         while True:
@@ -83,33 +84,33 @@ class EmbeddedGateway:
                 copied=state['copied']
                 if copied.get('token')==token:codes=[copied['code']]
             if len(codes)==1:return valid_save_code(codes[0],slug)
-            if len(codes)>1:raise SiteError('보관된 세이브 코드가 여러 개예요.')
+            if len(codes)>1:raise SiteError(tr('보관된 세이브 코드가 여러 개예요.'))
             if not copy_tried:copy_tried=bool(self.rpc('evaluate',{'script':COPY_RESULT_JS+'('+json.dumps(token)+')'},10))
-            if cancelled() or time.monotonic()>=deadline:raise SiteError('사이트에 보관된 세이브 코드를 찾지 못했어요.')
+            if cancelled() or time.monotonic()>=deadline:raise SiteError(tr('사이트에 보관된 세이브 코드를 찾지 못했어요.'))
             time.sleep(.08);state=self.snapshot()
 
     def submit(self,slug,auth,cancelled=lambda:False):
         self.last_result_existing=False
         slug,auth=project_slug(slug),valid_code(auth)
-        if cancelled():raise SiteError('제출 전에 작업이 중지됐어요.')
-        if self.bridge.auth_in_progress:raise LoginRequired('앱 안에서 진행 중인 로그인을 완료해 주세요.')
+        if cancelled():raise SiteError(tr('제출 전에 작업이 중지됐어요.'))
+        if self.bridge.auth_in_progress:raise LoginRequired(tr('앱 안에서 진행 중인 로그인을 완료해 주세요.'))
         state,path=self.ready_form(slug,cancelled)
-        if state.get('numeric'):raise SiteError('항목별 숫자·코드를 제출하는 맵은 지원하지 않아요.')
-        if not state.get('min',5)<=len(auth)<=state.get('max',64):raise SiteError('인증번호 길이가 이 맵과 맞지 않아요.')
-        if state.get('buttons')!=1:raise SiteError('등록 버튼을 하나로 찾지 못했어요.')
+        if state.get('numeric'):raise SiteError(tr('항목별 숫자·코드를 제출하는 맵은 지원하지 않아요.'))
+        if not state.get('min',5)<=len(auth)<=state.get('max',64):raise SiteError(tr('인증번호 길이가 이 맵과 맞지 않아요.'))
+        if state.get('buttons')!=1:raise SiteError(tr('등록 버튼을 하나로 찾지 못했어요.'))
         baseline=set(state.get('codes',[]))
         args=json.dumps({'auth':auth,'host':next(iter(self.hosts)),'path':path})
         fill=r"""(() => {const a=ARGS;if(location.hostname!==a.host||location.pathname.replace(/\/$/,'')!==a.path)return false;
         const e=document.querySelector('input[name="code"][minlength]');if(!e)return false;
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,a.auth);
         e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return true;})()""".replace('ARGS',args)
-        if not self.rpc('evaluate',{'script':fill},10):raise SiteError('입력 도중 페이지가 바뀌었어요.')
+        if not self.rpc('evaluate',{'script':fill},10):raise SiteError(tr('입력 도중 페이지가 바뀌었어요.'))
         deadline=time.monotonic()+3
         while True:
-            if cancelled():raise SiteError('제출 전에 작업이 중지됐어요.')
+            if cancelled():raise SiteError(tr('제출 전에 작업이 중지됐어요.'))
             state=self.snapshot()
             if state.get('value')==auth and state.get('buttons')==1 and not state.get('disabled'):break
-            if time.monotonic()>=deadline:raise SiteError('인증번호 입력값 또는 등록 버튼을 확인하지 못했어요.')
+            if time.monotonic()>=deadline:raise SiteError(tr('인증번호 입력값 또는 등록 버튼을 확인하지 못했어요.'))
             time.sleep(.03)
         token=secrets.token_hex(12);self.rpc('arm',{'token':token,'path':path,'host':next(iter(self.hosts))})
         click=r"""(() => {const a=ARGS;if(location.hostname!==a.host||location.pathname.replace(/\/$/,'')!==a.path)return false;
@@ -119,10 +120,10 @@ class EmbeddedGateway:
         # After clicking, no failure becomes LoginRequired: login resume must
         # never repeat a POST whose server outcome is unknown.
         try:
-            if not self.rpc('evaluate',{'script':click},10):raise SiteError('등록 버튼을 누르지 못했어요.')
+            if not self.rpc('evaluate',{'script':click},10):raise SiteError(tr('등록 버튼을 누르지 못했어요.'))
             deadline=time.monotonic()+30;issued_at=None;refreshed=False;copy_tried=False
             while time.monotonic()<deadline:
-                if cancelled():raise SiteError('발급 대기를 중단했어요. 전송 결과는 사이트에서 확인해 주세요.')
+                if cancelled():raise SiteError(tr('발급 대기를 중단했어요. 전송 결과는 사이트에서 확인해 주세요.'))
                 state=self.snapshot()
                 if state.get('error'):
                     if re.search(r'이미.*기록.*같|same.*record|already.*recorded',state['error'],re.I):
@@ -136,7 +137,7 @@ class EmbeddedGateway:
                 fresh=bool(set(codes)-baseline or (issued_at is not None and refreshed))
                 if posted and fresh and not state.get('disabled'):
                     if len(codes)==1:return valid_save_code(codes[0],slug,auth)
-                    if len(codes)>1:raise SiteError('발급 코드가 여러 개여서 하나로 구분하지 못했어요.')
+                    if len(codes)>1:raise SiteError(tr('발급 코드가 여러 개여서 하나로 구분하지 못했어요.'))
                 if posted and issued_at is not None and not codes and not copy_tried:
                     copy_tried=bool(self.rpc('evaluate',{'script':COPY_RESULT_JS+'('+json.dumps(token)+')'},10))
                 # A successful server action can update the form before the
@@ -144,13 +145,13 @@ class EmbeddedGateway:
                 if posted and issued_at is not None and (not codes or not fresh) and not refreshed and time.monotonic()-issued_at>=.8:
                     self.ready_form(slug,cancelled,force=True,path=path);refreshed=True;continue
                 time.sleep(.08)
-            raise SiteError('제출 후 세이브 코드를 읽지 못했어요. 사이트 결과를 확인해 주세요. 중복 전송하지 않았어요.')
-        except LoginRequired as exc:raise SiteError('전송 후 로그인 화면으로 바뀌었어요. 사이트에서 결과를 확인해 주세요.') from exc
+            raise SiteError(tr('제출 후 세이브 코드를 읽지 못했어요. 사이트 결과를 확인해 주세요. 중복 전송하지 않았어요.'))
+        except LoginRequired as exc:raise SiteError(tr('전송 후 로그인 화면으로 바뀌었어요. 사이트에서 결과를 확인해 주세요.')) from exc
     def close(self):pass
     def add_item(self, item, auth, cancelled, mark_sent):
         """One fresh stash form and one acknowledged submission per item."""
         if self.bridge.auth_in_progress or cancelled():
-            raise LoginRequired('계정 로그인을 확인해 주세요.')
+            raise LoginRequired(tr('계정 로그인을 확인해 주세요.'))
         url = self.base + '/class-rpg?tab=stash'
         self.rpc('navigate', {'url': url}, 35)
         token = secrets.token_hex(12)
@@ -196,23 +197,23 @@ class EmbeddedGateway:
             deadline = time.monotonic() + seconds
             while time.monotonic() < deadline:
                 if cancelled():
-                    raise SiteError('보관함 등록을 중지했어요.')
+                    raise SiteError(tr('보관함 등록을 중지했어요.'))
                 state = evaluate(step) or 'wait'
                 if state == expected and (step != 'result' or self.bridge.post_seen(token)):
                     return
                 if state.startswith('error:'):
                     raise SiteError(state[6:])
                 if state in ('away','stale'):
-                    raise SiteError('보관함 페이지와 로그인 상태를 확인해 주세요.')
+                    raise SiteError(tr('보관함 페이지와 로그인 상태를 확인해 주세요.'))
                 time.sleep(.2)
-            raise SiteError('보관함 등록 화면 또는 완료 메시지를 확인할 수 없어요.')
+            raise SiteError(tr('보관함 등록 화면 또는 완료 메시지를 확인할 수 없어요.'))
         wait_for('fill','filled',12)
         time.sleep(.25)
         wait_for('ready','ready',4)
         self.rpc('arm',dict(token=token,host=urlsplit(self.base).hostname,path='/class-rpg'))
         if cancelled():
-            raise SiteError('등록을 중지했어요.')
+            raise SiteError(tr('등록을 중지했어요.'))
         mark_sent()
         if evaluate('click') != 'ready':
-            raise SiteError('보관함 입력값을 다시 확인해 주세요.')
+            raise SiteError(tr('보관함 입력값을 다시 확인해 주세요.'))
         wait_for('result','ok',25)

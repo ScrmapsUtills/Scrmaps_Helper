@@ -1,11 +1,15 @@
-# 1.5.5 게임 이름 선택과 인증 코드 인식 개선
+## 한국어
 
-- **플레이할 맵**에서 SCRMaps에 등록된 게임을 이름으로 선택할 수 있습니다. 기존에 저장한 맵 ID는 해당 게임 이름으로 표시됩니다. 설정에서 맵 목록을 새로고침할 수 있습니다.
-- **인증 코드 인식**에서 화면 오른쪽 위 자원 표시를 제외합니다. 작은 글씨로 표시된 SCRMaps 주소를 읽기 어려우면 명암과 글자 폭을 조정해 다시 확인합니다.
-- **Windows 업데이트**에서 설치 파일 검증 중 PowerShell 명령을 찾지 못해 중단되는 문제를 수정했습니다. 설치 도우미 시작 여부와 오류 기록을 확인할 수 있습니다.
+SCRMaps Helper 1.5.6에서 한국어와 영어를 같은 앱으로 사용할 수 있습니다. 자동 저장, 계정 관리, 보관함, 기록, 업데이트 및 오류 안내에 영어를 추가했습니다.
 
-## Windows 자동 설치 켜기
+- **Windows** 설치를 시작할 때 한국어 또는 English를 선택하세요.
+- **Windows와 Mac** 모두 **설정 → Language / 언어**에서 언어를 변경할 수 있습니다. 앱을 완전히 종료한 뒤 다시 열면 적용됩니다.
+- 앱을 영어로 설정해도 SCRMaps 웹페이지와 게임 이름은 사이트에서 제공하는 언어로 표시됩니다.
 
-설정에서 **프로그램 시작 시 새 버전 자동 확인**과 **새 버전 자동 다운로드 후 프로그램 종료 시 설치**를 모두 켜세요. 다운로드가 완료되면 앱을 닫을 때 설치됩니다. 바로 적용하려면 **지금 설치 및 재시작**을 누르세요.
+## English
 
-이전 버전에서 업데이트가 중단되면 아래의 `SCRMapsHelper_Setup_1.5.5.exe`를 내려받아 Helper를 종료한 뒤 실행하세요.
+SCRMaps Helper 1.5.6 supports English and Korean in one app. English is now available for auto-save, account management, the stash, history, updates and error messages.
+
+- **Windows** users can choose English or 한국어 when the installer starts.
+- On **Windows and Mac**, go to **Settings → Language / 언어** to change languages. Quit and reopen Helper to apply the change.
+- SCRMaps web pages and game titles use the language provided by the site.

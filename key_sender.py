@@ -1,5 +1,6 @@
 """Global F8/F9 detection and cancellable physical-key typing."""
 from __future__ import annotations
+from language import tr
 import ctypes as C
 import sys
 import threading
@@ -14,9 +15,9 @@ def typing_options(code, confirmed_prefix='', speed='slow', enter_twice=False):
     code = valid_code(code)
     prefix = code_text(confirmed_prefix)
     if not code.startswith(prefix):
-        raise ValueError('스타에 입력된 앞부분이 코드와 달라요. 입력 칸을 지우고 처음부터 입력해 주세요.')
+        raise ValueError(tr('스타에 입력된 앞부분이 코드와 달라요. 입력 칸을 지우고 처음부터 입력해 주세요.'))
     if speed not in TYPING_SPEEDS or not isinstance(enter_twice, bool):
-        raise ValueError('입력 속도와 Enter 옵션을 다시 선택해 주세요.')
+        raise ValueError(tr('입력 속도와 Enter 옵션을 다시 선택해 주세요.'))
     return code, len(prefix)
 
 LETTER_SCANS = (0x1e,0x30,0x2e,0x20,0x12,0x21,0x22,0x23,0x17,0x24,0x25,0x26,0x32,0x31,0x18,0x19,0x10,0x13,0x1f,0x14,0x16,0x2f,0x11,0x2d,0x15,0x2c)
@@ -46,14 +47,14 @@ def scan_plan(code, caps=False, enter_twice=False, start_index=0):
     """Validate the full code; optionally send a suffix and two trailing Enters."""
     code = valid_code(code)
     if not isinstance(start_index, int) or not 0 <= start_index <= len(code):
-        raise ValueError('이어 입력 위치가 올바르지 않아요.')
+        raise ValueError(tr('이어 입력 위치가 올바르지 않아요.'))
     return [(LETTER_SCANS[ord(c)-65], not caps) if 'A' <= c <= 'Z'
             else (ord(c)-ord('1')+2, False) for c in code[start_index:]] + [(0x1c, False)] * (2 if enter_twice else 0)
 
 class WindowsKeyboard:
     def __init__(self):
         if sys.platform != 'win32':
-            raise OSError('키보드 자동 입력은 Windows에서 사용할 수 있어요.')
+            raise OSError(tr('키보드 자동 입력은 Windows에서 사용할 수 있어요.'))
         self.u = C.WinDLL('user32', use_last_error=True)
         self.k = C.WinDLL('kernel32', use_last_error=True)
         self.u.GetForegroundWindow.restype = C.c_void_p
@@ -88,12 +89,12 @@ class WindowsKeyboard:
     def process_name(self, target):
         process = self.k.OpenProcess(0x1000, False, target[1])
         if not process:
-            raise OSError('활성 프로그램을 확인하지 못했어요 (Windows 오류 %s). 스타와 Helper를 같은 일반 권한으로 실행하세요.' % C.get_last_error())
+            raise OSError(tr('활성 프로그램을 확인하지 못했어요 (Windows 오류 %s). 스타와 Helper를 같은 일반 권한으로 실행하세요.') % C.get_last_error())
         try:
             name = C.create_unicode_buffer(32768)
             size = C.c_uint32(len(name))
             if not self.k.QueryFullProcessImageNameW(process, 0, name, C.byref(size)):
-                raise OSError('활성 프로그램 이름을 확인하지 못했어요 (Windows 오류 %s).' % C.get_last_error())
+                raise OSError(tr('활성 프로그램 이름을 확인하지 못했어요 (Windows 오류 %s).') % C.get_last_error())
             return Path(name.value).name.lower()
         finally:
             self.k.CloseHandle(process)
@@ -114,7 +115,7 @@ class WindowsKeyboard:
         value = INPUT(type=1)
         value.ki = KEYBDINPUT(0, scan, 0x0008 | (0 if down else 0x0002), 0, 0)
         if self.u.SendInput(1, C.byref(value), C.sizeof(INPUT)) != 1:
-            raise OSError('키 입력이 차단됐어요 (Windows 오류 %s). 스타와 Helper를 같은 일반 권한으로 실행하고 다시 시도하세요.' % C.get_last_error())
+            raise OSError(tr('키 입력이 차단됐어요 (Windows 오류 %s). 스타와 Helper를 같은 일반 권한으로 실행하고 다시 시도하세요.') % C.get_last_error())
 
 def make_keyboard():
     if sys.platform == 'win32':
@@ -122,7 +123,7 @@ def make_keyboard():
     if sys.platform == 'darwin':
         from mac_keyboard import MacKeyboard
         return MacKeyboard()
-    raise OSError('자동 입력은 Windows와 macOS에서 지원해요.')
+    raise OSError(tr('자동 입력은 Windows와 macOS에서 지원해요.'))
 
 class HotkeyMonitor:
     """Poll only F8/F9 on a separate thread, independent of Qt's HWND/message loop.
@@ -139,7 +140,7 @@ class HotkeyMonitor:
 
     def sample(self):
         error = self.backend.permission_error()
-        state = error or 'F8/F9 감지 준비됨 · 스타 화면에서도 작동 · 키를 눌러 확인하세요.'
+        state = error or tr('F8/F9 감지 준비됨 · 스타 화면에서도 작동 · 키를 눌러 확인하세요.')
         if state != self.last_state:
             self.events.put(('hotkey_state', {'text': state}))
             self.last_state = state
@@ -162,7 +163,7 @@ class HotkeyMonitor:
             try:
                 ready = self.sample()
             except Exception as exc:
-                state = 'F8/F9 감지 오류: %s' % exc
+                state = tr('F8/F9 감지 오류: %s') % exc
                 if state != self.last_state:
                     self.events.put(('hotkey_state', {'text': state}))
                     self.last_state = state
@@ -205,9 +206,9 @@ class CodeTyper:
                     raise OSError(error)
                 target = self.backend.target()
                 if expected_target is not None and target != expected_target:
-                    raise ValueError('F8을 누른 뒤 창이 바뀌어서 입력하지 않았어요. 스타에서 다시 눌러 주세요.')
+                    raise ValueError(tr('F8을 누른 뒤 창이 바뀌어서 입력하지 않았어요. 스타에서 다시 눌러 주세요.'))
                 if not self.backend.is_game(target):
-                    raise ValueError('스타 화면에서 코드 입력 칸을 선택하고 F8을 눌러 주세요.')
+                    raise ValueError(tr('스타 화면에서 코드 입력 칸을 선택하고 F8을 눌러 주세요.'))
                 caps = self.backend.caps()
             except (ValueError, OSError) as exc:
                 self.report(str(exc));return False
@@ -232,15 +233,15 @@ class CodeTyper:
             }))
         def check():
             if self.cancel.is_set() or backend.down(0x78):
-                raise Interrupted('입력을 중단했어요.')
+                raise Interrupted(tr('입력을 중단했어요.'))
             if backend.target() != target:
-                raise Interrupted('다른 창으로 이동해서 입력을 중단했어요.')
+                raise Interrupted(tr('다른 창으로 이동해서 입력을 중단했어요.'))
             if backend.down(0x14):
-                raise Interrupted('Caps Lock 키가 눌려 입력을 중단했어요.')
+                raise Interrupted(tr('Caps Lock 키가 눌려 입력을 중단했어요.'))
             # Our own left Shift is permitted while writing an uppercase letter.
             keys = (0x11, 0x12, 0x5b, 0x5c, 0xa1)
             if any(backend.down(k) for k in keys) or (0x2a not in held and backend.down(0xa0)):
-                raise Interrupted('조합 키가 눌려 입력을 중단했어요.')
+                raise Interrupted(tr('조합 키가 눌려 입력을 중단했어요.'))
         def wait(seconds):
             deadline = time.monotonic() + seconds
             while True:
@@ -257,16 +258,16 @@ class CodeTyper:
         try:
             plan = scan_plan(code, caps, enter_twice, start_index)
             hold_time, gap_time = TYPING_SPEEDS[speed]
-            report('키 전송 준비 · F9 중단 · 게임 반영은 직접 확인해 주세요.')
+            report(tr('키 전송 준비 · F9 중단 · 게임 반영은 직접 확인해 주세요.'))
             # F8 is a hotkey: wait for release, then a short quiet period.
             deadline = time.monotonic() + 2.5
             while backend.down(0x77):
                 wait(.01)
                 if time.monotonic() >= deadline:
-                    raise Interrupted('F8 키에서 손을 뗀 뒤 다시 눌러 주세요.')
+                    raise Interrupted(tr('F8 키에서 손을 뗀 뒤 다시 눌러 주세요.'))
             wait(.15)
             if progress_reader and progress_reader() != start_index:
-                raise Interrupted('입력 창 상태가 바뀌었어요.')
+                raise Interrupted(tr('입력 창 상태가 바뀌었어요.'))
             for scan, shift in plan:
                 check()
                 if shift:
@@ -288,23 +289,23 @@ class CodeTyper:
                             if count == sent:
                                 break
                             if count not in (None, sent - 1) or time.monotonic() >= deadline:
-                                raise Interrupted('게임의 입력 수를 확인하지 못해 멈췄어요.')
+                                raise Interrupted(tr('게임의 입력 수를 확인하지 못해 멈췄어요.'))
                             wait(.1)
-                report('키 전송 %s/%s · Enter %s/2 · F9 중단' % (sent, len(code), enters)
-                       if enter_twice else '키 전송 %s/%s · F9 중단' % (sent, len(code)), progress=True)
+                report(tr('키 전송 %s/%s · Enter %s/2 · F9 중단') % (sent, len(code), enters)
+                       if enter_twice else tr('키 전송 %s/%s · F9 중단') % (sent, len(code)), progress=True)
                 # Enters have a longer gap than letters for the game's polling rate.
                 wait(max(.30, gap_time) if scan == 0x1c else gap_time)
-            report('키 전송 완료%s · 게임 반영은 화면에서 확인해 주세요.' % (' + Enter 2회 완료' if enter_twice else ' (Enter 자동 입력 꺼짐)'))
+            report(tr('키 전송 완료%s · 게임 반영은 화면에서 확인해 주세요.') % (tr(' + Enter 2회 완료') if enter_twice else tr(' (Enter 자동 입력 꺼짐)')))
         except (Interrupted, OSError, ValueError) as exc:
-            report(str(exc) + ' · 키 전송 %s/%s. 스타에 남은 앞부분을 확인한 뒤 이어 입력하세요.' % (sent, len(code)))
+            report(str(exc) + tr(' · 키 전송 %s/%s. 스타에 남은 앞부분을 확인한 뒤 이어 입력하세요.') % (sent, len(code)))
         except Exception:
-            report('키보드 입력 중 오류가 발생했어요. 스타에 남은 앞부분을 확인해 주세요.')
+            report(tr('키보드 입력 중 오류가 발생했어요. 스타에 남은 앞부분을 확인해 주세요.'))
         finally:
             for scan in sorted(held, key=lambda s: s == 0x2a):
                 try:
                     backend.send(scan, False)
                 except OSError:
-                    self.report('키 해제를 확인하지 못했어요. Shift/Enter 키를 한 번 눌렀다 떼어 주세요.')
+                    self.report(tr('키 해제를 확인하지 못했어요. Shift/Enter 키를 한 번 눌렀다 떼어 주세요.'))
 
     def close(self):
         self.stop()

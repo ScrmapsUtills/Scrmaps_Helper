@@ -1,4 +1,5 @@
 """Observe the foreground StarCraft window during an automatic-save session."""
+from language import tr, ENGLISH
 import re
 import threading
 import time
@@ -24,7 +25,7 @@ def monitor(window, cfg, cancel):
     try:
         keyboard = window.typer.backend
         if keyboard is None:
-            raise OSError('게임 키보드 연결을 확인해 주세요.')
+            raise OSError(tr('게임 키보드 연결을 확인해 주세요.'))
         reader = Reader()
         lock = threading.Lock()
 
@@ -81,4 +82,4 @@ def monitor(window, cfg, cancel):
                 latched.discard(target)
                 image.save(Path(cfg['folder']) / f'SCRMaps-{time.time_ns()}.png')
     except Exception as exc:
-        window.events.put(('log', {'text': f'게임 화면 자동 감지 중지 · {exc}'}))
+        window.events.put(('log', {'text': (f'Game detection stopped · {exc}' if ENGLISH else f'게임 화면 자동 감지 중지 · {exc}')}))

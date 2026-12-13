@@ -4,6 +4,7 @@ Uses CoreGraphics for physical keys and AppKit only for the foreground app.
 OS calls require real Mac validation before publishing a Mac binary.
 """
 from __future__ import annotations
+from language import tr
 import ctypes as C
 from pathlib import Path
 import sys
@@ -20,7 +21,7 @@ CAPS_FLAG, SHIFT_FLAG = 1 << 16, 1 << 17
 class MacKeyboard:
     def __init__(self):
         if sys.platform != 'darwin':
-            raise OSError('macOS 전용 키보드입니다.')
+            raise OSError(tr('macOS 전용 키보드입니다.'))
         self.cg = C.CDLL('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics')
         self.cf = C.CDLL('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
         self.appkit = C.CDLL('/System/Library/Frameworks/AppKit.framework/AppKit')
@@ -55,10 +56,10 @@ class MacKeyboard:
         now = time.monotonic()
         if now - self.permission_checked >= 1:
             missing = []
-            if not self.cg.CGPreflightListenEventAccess():missing.append('입력 모니터링')
-            if not self.cg.CGPreflightPostEventAccess():missing.append('손쉬운 사용')
-            self.permission_message = ('macOS 권한 필요: '+', '.join(missing)+
-                ' · 설정의 ‘키 입력 권한 확인’을 누르세요. 허용 후 앱을 다시 실행하세요.') if missing else ''
+            if not self.cg.CGPreflightListenEventAccess():missing.append(tr('입력 모니터링'))
+            if not self.cg.CGPreflightPostEventAccess():missing.append(tr('손쉬운 사용'))
+            self.permission_message = (tr('macOS 권한 필요: ')+', '.join(missing)+
+                tr(' · 설정의 ‘키 입력 권한 확인’을 누르세요. 허용 후 앱을 다시 실행하세요.')) if missing else ''
             self.permission_checked = now
         return self.permission_message
 
@@ -87,7 +88,7 @@ class MacKeyboard:
         return Path(target[1]).name.lower() in {'starcraft','starcraft64','starcraft remastered','starcraft x64'}
 
     def describe_target(self, target):
-        return '%s · PID %s' % (Path(target[1]).name or '알 수 없는 앱',target[0])
+        return '%s · PID %s' % (Path(target[1]).name or tr('알 수 없는 앱'),target[0])
 
     def down(self, vk):
         return any(self.cg.CGEventSourceKeyState(1,key) for key in VK_TO_MAC.get(vk,()))
@@ -96,11 +97,11 @@ class MacKeyboard:
         return bool(self.cg.CGEventSourceFlagsState(1) & CAPS_FLAG)
 
     def send(self, scan, down):
-        if scan not in SCAN_TO_MAC:raise ValueError('지원하지 않는 키 코드')
+        if scan not in SCAN_TO_MAC:raise ValueError(tr('지원하지 않는 키 코드'))
         # Key-up must remain possible after permission revocation for cleanup.
         if down and self.permission_error():raise OSError(self.permission_message)
         event = self.cg.CGEventCreateKeyboardEvent(None,SCAN_TO_MAC[scan],down)
-        if not event:raise OSError('macOS 키 입력 이벤트를 만들지 못했어요.')
+        if not event:raise OSError(tr('macOS 키 입력 이벤트를 만들지 못했어요.'))
         if scan == 0x2a:self.shift = down
         try:
             flags = (CAPS_FLAG if self.caps() else 0) | (SHIFT_FLAG if self.shift else 0)

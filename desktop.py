@@ -1,4 +1,5 @@
 from __future__ import annotations
+from language import tr, ENGLISH
 import copy,json,queue,sys,threading,time
 from pathlib import Path
 from PySide6.QtCore import Qt,QTimer,QUrl,QLockFile
@@ -15,7 +16,7 @@ from key_sender import CodeTyper,HotkeyMonitor,make_keyboard,typing_options,TYPI
 from theme import STYLE
 from updater import UpdateClient,launch_installer
 
-AUTO='자동 인식 · 사진에서 맵 찾기'
+AUTO=tr('자동 인식 · 사진에서 맵 찾기')
 DEFAULTS={'dual_accounts':False,'folder':'','project':'','auto_map':True,'nickname':'','auto':True,'auto_submit_policy':1,'recursive':True,'maps':[], 'live_capture':False,'typing_enter_twice':False,'typing_speed':'slow','typing_overlay':False,'auto_update_check':True,'install_on_exit':False}
 
 LEGACY_STYLE='''
@@ -84,59 +85,61 @@ class Window(QMainWindow):
         outer=QWidget();body=QVBoxLayout(outer);body.setContentsMargins(28,24,28,24);body.setSpacing(18);self.setCentralWidget(outer)
         header=QHBoxLayout();header.setSpacing(14)
         logo=QLabel();logo.setFixedSize(52,52);logo.setPixmap(QPixmap(str(ROOT/'assets'/'helper.png')).scaled(52,52,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation));header.addWidget(logo)
-        brand=QVBoxLayout();brand.setSpacing(3);brand.addWidget(label('SCRMaps Helper','brand'));brand.addWidget(label('스크린샷으로 저장하고, F8로 간편하게 입력하세요.','hint'));header.addLayout(brand,1)
-        header.addWidget(label('v'+APP_VERSION,'badge'));self.login_button=button('앱에서 로그인',self.login);header.addWidget(self.login_button);body.addLayout(header)
-        self.update_banner=button('새 버전 업데이트',self.install_update);self.update_banner.hide();body.addWidget(self.update_banner)
+        brand=QVBoxLayout();brand.setSpacing(3);brand.addWidget(label('SCRMaps Helper','brand'));brand.addWidget(label(tr('스크린샷으로 저장하고, F8로 간편하게 입력하세요.'),'hint'));header.addLayout(brand,1)
+        header.addWidget(label('v'+APP_VERSION,'badge'));self.login_button=button(tr('앱에서 로그인'),self.login);header.addWidget(self.login_button);body.addLayout(header)
+        self.update_banner=button(tr('새 버전 업데이트'),self.install_update);self.update_banner.hide();body.addWidget(self.update_banner)
         self.tabs=QTabWidget();body.addWidget(self.tabs,1)
         save_page=QWidget();save_layout=QVBoxLayout(save_page);save_layout.setContentsMargins(0,16,0,0);save_layout.setSpacing(14)
-        scroll=QScrollArea();self.save_scroll=scroll;scroll.setWidgetResizable(True);scroll.setWidget(save_page);self.tabs.addTab(scroll,'자동 저장')
-        choices=QHBoxLayout();choices.setSpacing(16);left=QVBoxLayout();left.addWidget(label('플레이할 맵','hint'));self.project=QComboBox();self.project.setMaxVisibleItems(12);left.addWidget(self.project);choices.addLayout(left,3)
-        right=QVBoxLayout();right.addWidget(label('게임 닉네임','hint'));self.nickname=QLineEdit(self.cfg['nickname']);self.nickname.setPlaceholderText('스타에서 사용하는 닉네임');right.addWidget(self.nickname);choices.addLayout(right,2);save_layout.addLayout(choices)
+        scroll=QScrollArea();self.save_scroll=scroll;scroll.setWidgetResizable(True);scroll.setWidget(save_page);self.tabs.addTab(scroll,tr('자동 저장'))
+        choices=QHBoxLayout();choices.setSpacing(16);left=QVBoxLayout();left.addWidget(label(tr('플레이할 맵'),'hint'));self.project=QComboBox();self.project.setMaxVisibleItems(12);left.addWidget(self.project);choices.addLayout(left,3)
+        right=QVBoxLayout();right.addWidget(label(tr('게임 닉네임'),'hint'));self.nickname=QLineEdit(self.cfg['nickname']);self.nickname.setPlaceholderText(tr('스타에서 사용하는 닉네임'));right.addWidget(self.nickname);choices.addLayout(right,2);save_layout.addLayout(choices)
         self.set_maps(self.cfg['maps'])
         _,state=card(save_layout)
         steps=QHBoxLayout();steps.setSpacing(10);self.steps=[]
-        for title in ('01  스크린샷 대기','02  번호 인식','03  코드 발급'):
+        for title in (tr('01  스크린샷 대기'),tr('02  번호 인식'),tr('03  코드 발급')):
             chip=label(title,'step');steps.addWidget(chip,1);self.steps.append(chip)
-        state.addLayout(steps);self.phase=label('스크린샷을 기다릴 준비가 됐어요','phase');self.status=label('자동 저장을 시작하고 스타에서 인증번호 화면을 찍어 주세요.','hint');state.addWidget(self.phase);state.addWidget(self.status)
-        actions=QHBoxLayout();self.watch_button=button('자동 저장 시작',self.toggle_watch,True);actions.addWidget(self.watch_button);actions.addWidget(button('사진 불러오기',self.import_image));actions.addStretch();state.addLayout(actions)
-        _,result=card(save_layout);self.save_label=label('세이브 코드','section');result.addWidget(self.save_label);self.code=QLineEdit();self.code.setReadOnly(True);self.code.setAlignment(Qt.AlignmentFlag.AlignCenter);self.code.setObjectName('code');self.code.setPlaceholderText('발급된 코드가 여기에 표시됩니다');result.addWidget(self.code)
-        actions=QHBoxLayout();self.copy_button=button('코드 복사',self.copy_code,True);self.typer_button=button('입력 안내',self.open_typer);self.copy_button.setEnabled(False);self.typer_button.setEnabled(False);actions.addWidget(self.copy_button);actions.addWidget(self.typer_button);actions.addStretch();actions.addWidget(label('F8 입력   ·   F9 중단','badge'));result.addLayout(actions)
+        state.addLayout(steps);self.phase=label(tr('스크린샷을 기다릴 준비가 됐어요'),'phase');self.status=label(tr('자동 저장을 시작하고 스타에서 인증번호 화면을 찍어 주세요.'),'hint');state.addWidget(self.phase);state.addWidget(self.status)
+        actions=QHBoxLayout();self.watch_button=button(tr('자동 저장 시작'),self.toggle_watch,True);actions.addWidget(self.watch_button);actions.addWidget(button(tr('사진 불러오기'),self.import_image));actions.addStretch();state.addLayout(actions)
+        _,result=card(save_layout);self.save_label=label(tr('세이브 코드'),'section');result.addWidget(self.save_label);self.code=QLineEdit();self.code.setReadOnly(True);self.code.setAlignment(Qt.AlignmentFlag.AlignCenter);self.code.setObjectName('code');self.code.setPlaceholderText(tr('발급된 코드가 여기에 표시됩니다'));result.addWidget(self.code)
+        actions=QHBoxLayout();self.copy_button=button(tr('코드 복사'),self.copy_code,True);self.typer_button=button(tr('입력 안내'),self.open_typer);self.copy_button.setEnabled(False);self.typer_button.setEnabled(False);actions.addWidget(self.copy_button);actions.addWidget(self.typer_button);actions.addStretch();shortcut_hint = label(tr('F8 입력   ·   F9 중단'), 'badge')
+        shortcut_hint.setWordWrap(False)
+        actions.addWidget(shortcut_hint);result.addLayout(actions)
         row=QHBoxLayout()
-        self.live_capture=QCheckBox('게임 화면 자동 캡처 · 입력 창 감지 (Windows)')
+        self.live_capture=QCheckBox(tr('게임 화면 자동 캡처 · 입력 창 감지 (Windows)'))
         self.live_capture.setChecked(self.cfg['live_capture'] is True)
         self.live_capture.setEnabled(sys.platform=='win32')
         result.addWidget(self.live_capture)
         self.live_capture.toggled.connect(self.persist)
-        self.enter_twice=QCheckBox('코드 뒤에 Enter 2회 자동 입력');self.enter_twice.setChecked(self.cfg['typing_enter_twice'] is True);row.addWidget(self.enter_twice)
-        row.addWidget(label('입력 속도','hint'));self.typing_speed=QComboBox()
-        for title,value in [('보통 (글자당 0.10초)','normal'),('느리게 (글자당 0.25초)','slow'),('아주 느리게 (글자당 0.45초)','very_slow')]:self.typing_speed.addItem(title,value)
+        self.enter_twice=QCheckBox(tr('코드 뒤에 Enter 2회 자동 입력'));self.enter_twice.setChecked(self.cfg['typing_enter_twice'] is True);row.addWidget(self.enter_twice)
+        row.addWidget(label(tr('입력 속도'),'hint'));self.typing_speed=QComboBox()
+        for title,value in [(tr('보통 (글자당 0.10초)'),'normal'),(tr('느리게 (글자당 0.25초)'),'slow'),(tr('아주 느리게 (글자당 0.45초)'),'very_slow')]:self.typing_speed.addItem(title,value)
         self.typing_speed.setCurrentIndex(max(0,self.typing_speed.findData(self.cfg['typing_speed'] if self.cfg['typing_speed'] in TYPING_SPEEDS else 'slow')));row.addWidget(self.typing_speed);result.addLayout(row)
-        self.confirmed_prefix=QLineEdit();self.confirmed_prefix.setPlaceholderText('이어 입력: 스타 입력 칸에 실제로 남아 있는 앞부분 (처음부터는 비워 두세요)');self.confirmed_prefix.setAcceptDrops(False)
-        row=QHBoxLayout();row.addWidget(self.confirmed_prefix,1);row.addWidget(button('처음부터',self.confirmed_prefix.clear));result.addLayout(row)
-        self.resume_hint=label('처음부터 입력합니다. 스타 입력 칸을 비운 뒤 F8을 누르세요.','hint');result.addWidget(self.resume_hint)
-        result.addWidget(label('중간 글자가 빠졌거나 다른 글자가 섞였으면 스타 입력 칸을 지운 뒤 처음부터 입력하세요.','hint'))
-        self.overlay_option=QCheckBox('게임 위에 전송 진행 표시 (창 모드 / 테두리 없는 창)');self.overlay_option.setChecked(self.cfg['typing_overlay'] is True);result.addWidget(self.overlay_option)
-        self.typing_overlay=QLabel('키 전송 대기',self,Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowTransparentForInput | Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.confirmed_prefix=QLineEdit();self.confirmed_prefix.setPlaceholderText(tr('이어 입력: 스타 입력 칸에 실제로 남아 있는 앞부분 (처음부터는 비워 두세요)'));self.confirmed_prefix.setAcceptDrops(False)
+        row=QHBoxLayout();row.addWidget(self.confirmed_prefix,1);row.addWidget(button(tr('처음부터'),self.confirmed_prefix.clear));result.addLayout(row)
+        self.resume_hint=label(tr('처음부터 입력합니다. 스타 입력 칸을 비운 뒤 F8을 누르세요.'),'hint');result.addWidget(self.resume_hint)
+        result.addWidget(label(tr('중간 글자가 빠졌거나 다른 글자가 섞였으면 스타 입력 칸을 지운 뒤 처음부터 입력하세요.'),'hint'))
+        self.overlay_option=QCheckBox(tr('게임 위에 전송 진행 표시 (창 모드 / 테두리 없는 창)'));self.overlay_option.setChecked(self.cfg['typing_overlay'] is True);result.addWidget(self.overlay_option)
+        self.typing_overlay=QLabel(tr('키 전송 대기'),self,Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowTransparentForInput | Qt.WindowType.WindowDoesNotAcceptFocus)
         self.typing_overlay.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating);self.typing_overlay.setTextFormat(Qt.TextFormat.PlainText)
         self.typing_overlay.setStyleSheet('background:#182332;color:#e9f1fc;padding:12px;border:1px solid #67d5ed;border-radius:6px;font-size:14px;')
         self.overlay_option.toggled.connect(self.toggle_typing_overlay)
         self.enter_twice.toggled.connect(self.persist);self.typing_speed.currentIndexChanged.connect(self.persist)
         self.confirmed_prefix.textChanged.connect(self.update_resume_hint)
-        self.typing_status=label('F8로 코드 입력 · F9로 중단. 키 전송 수는 게임에 실제로 입력된 글자 수와 다를 수 있어요.','hint');result.addWidget(self.typing_status)
-        self.hotkey_status=label('F8/F9 감지 확인 중…','hint');result.addWidget(self.hotkey_status)
+        self.typing_status=label(tr('F8로 코드 입력 · F9로 중단. 키 전송 수는 게임에 실제로 입력된 글자 수와 다를 수 있어요.'),'hint');result.addWidget(self.typing_status)
+        self.hotkey_status=label(tr('F8/F9 감지 확인 중…'),'hint');result.addWidget(self.hotkey_status)
         _,accounts=card(save_layout)
         self.account_mode=QComboBox()
-        self.account_mode.addItems(['계정 1개 모드','계정 2개 모드'])
+        self.account_mode.addItems([tr('계정 1개 모드'),tr('계정 2개 모드')])
         self.account_mode.setCurrentIndex(int(self.cfg.get('dual_accounts') is True))
         accounts.addWidget(self.account_mode)
-        self.stash_mode=QCheckBox('직업키우기 2 보관함 자동 등록 · 아이템 사진 여러 장 → 보관 후 인증 사진 1장')
+        self.stash_mode=QCheckBox(tr('직업키우기 2 보관함 자동 등록 · 아이템 사진 여러 장 → 보관 후 인증 사진 1장'))
         accounts.addWidget(self.stash_mode)
-        self.route_hint=label('두 계정은 자동 저장 시작 시 계정 1부터 묶음별로 번갈아 제출합니다.','hint')
+        self.route_hint=label(tr('두 계정은 자동 저장 시작 시 계정 1부터 묶음별로 번갈아 제출합니다.'),'hint')
         accounts.addWidget(self.route_hint)
         self.session_id=time.monotonic_ns()
         self.stash_mode.toggled.connect(self.changed)
         self.stash_mode.toggled.connect(lambda enabled:self.route_hint.setText(
-            '아이템 12자리 사진을 먼저 찍고 마지막에 인증 사진 30자리를 찍어 주세요.' if enabled else '다음 제출 · 계정 1'))
+            tr('아이템 12자리 사진을 먼저 찍고 마지막에 인증 사진 30자리를 찍어 주세요.') if enabled else tr('다음 제출 · 계정 1')))
         self.account_rows=[]
         self.account_results={}
         self.account_request=0
@@ -146,34 +149,46 @@ class Window(QMainWindow):
         for slot in range(2):
             row=QWidget()
             controls=QHBoxLayout(row)
-            controls.addWidget(button(f'계정 {slot+1} 로그인',lambda checked=False,i=slot:self.account_login(i)))
-            status=label('조회 전')
+            controls.addWidget(button((f'Sign in to account {slot+1}' if ENGLISH else f'계정 {slot+1} 로그인'),lambda checked=False,i=slot:self.account_login(i)))
+            status=label(tr('조회 전'))
             controls.addWidget(status,1)
-            choose=button('F8 입력에 사용',lambda checked=False,i=slot:self.choose_account(i))
+            choose=button(tr('F8 입력에 사용'),lambda checked=False,i=slot:self.choose_account(i))
             controls.addWidget(choose)
             accounts.addWidget(row)
             self.account_rows.append((row,status,choose))
-        self.load_accounts=button('최신 코드 불러오기',self.fetch_account_codes)
+        self.load_accounts=button(tr('최신 코드 불러오기'),self.fetch_account_codes)
         accounts.addWidget(self.load_accounts)
-        self.review,review=card(save_layout);self.review_label=label('인식 결과 확인','hint');review.addWidget(self.review_label)
+        self.review,review=card(save_layout);self.review_label=label(tr('인식 결과 확인'),'hint');review.addWidget(self.review_label)
         self.ocr_preview=QLabel();self.ocr_preview.setAlignment(Qt.AlignmentFlag.AlignCenter);self.ocr_preview.setMaximumHeight(130);review.addWidget(self.ocr_preview)
-        self.auth_candidates=QComboBox();self.auth_candidates.setToolTip('실제로 인식된 후보입니다. 확대 원본과 비교한 뒤 선택하세요.');self.auth_candidates.activated.connect(lambda index:self.auth.setText(self.auth_candidates.itemText(index)));review.addWidget(self.auth_candidates);self.auth_candidates.hide()
-        row=QHBoxLayout();self.auth=QLineEdit();self.auth.setPlaceholderText('인증번호');self.review_project=QLineEdit();self.review_project.setPlaceholderText('맵 주소');row.addWidget(self.auth,2);row.addWidget(self.review_project,2);row.addWidget(button('확인 후 제출',lambda:self.manual_submit(False)));row.addWidget(button('결과 확인 후 재제출',lambda:self.manual_submit(True)));review.addLayout(row);self.review.hide()
-        self.last_image=label('사진을 이 창으로 끌어다 놓아도 인식할 수 있어요. 영역 지정은 필요하지 않습니다.','hint');save_layout.addWidget(self.last_image);save_layout.addStretch()
+        self.auth_candidates=QComboBox();self.auth_candidates.setToolTip(tr('실제로 인식된 후보입니다. 확대 원본과 비교한 뒤 선택하세요.'));self.auth_candidates.activated.connect(lambda index:self.auth.setText(self.auth_candidates.itemText(index)));review.addWidget(self.auth_candidates);self.auth_candidates.hide()
+        row=QHBoxLayout();self.auth=QLineEdit();self.auth.setPlaceholderText(tr('인증번호'));self.review_project=QLineEdit();self.review_project.setPlaceholderText(tr('맵 주소'));row.addWidget(self.auth,2);row.addWidget(self.review_project,2);row.addWidget(button(tr('확인 후 제출'),lambda:self.manual_submit(False)));row.addWidget(button(tr('결과 확인 후 재제출'),lambda:self.manual_submit(True)));review.addLayout(row);self.review.hide()
+        self.last_image=label(tr('사진을 이 창으로 끌어다 놓아도 인식할 수 있어요. 영역 지정은 필요하지 않습니다.'),'hint');save_layout.addWidget(self.last_image);save_layout.addStretch()
         kwargs={'base':base} if base else {}
-        self.browser=BrowserPanel(self.data/'embedded_profile',**kwargs);self.browser.reveal.connect(self.show_browser);self.tabs.addTab(self.browser,'SCRMaps · 로그인')
-        history=QWidget();layout=QVBoxLayout(history);layout.addWidget(label('맵·닉네임별 보관 기록'))
-        self.table=QTableWidget(0,5);self.table.setHorizontalHeaderLabels(['시간','맵','닉네임','세이브 코드','상태']);self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch);self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows);self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers);self.table.cellClicked.connect(self.select_history);layout.addWidget(self.table,1);layout.addWidget(button('선택한 코드 보기',lambda:self.tabs.setCurrentIndex(0)));self.tabs.addTab(history,'보관 기록')
+        self.browser=BrowserPanel(self.data/'embedded_profile',**kwargs);self.browser.reveal.connect(self.show_browser);self.tabs.addTab(self.browser,tr('SCRMaps · 로그인'))
+        history=QWidget();layout=QVBoxLayout(history);layout.addWidget(label(tr('맵·닉네임별 보관 기록')))
+        self.table=QTableWidget(0,5);self.table.setHorizontalHeaderLabels([tr('시간'),tr('맵'),tr('닉네임'),tr('세이브 코드'),tr('상태')]);self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch);self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows);self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers);self.table.cellClicked.connect(self.select_history);layout.addWidget(self.table,1);layout.addWidget(button(tr('선택한 코드 보기'),lambda:self.tabs.setCurrentIndex(0)));self.tabs.addTab(history,tr('보관 기록'))
         self.table.setAlternatingRowColors(True);self.table.verticalHeader().hide();self.table.verticalHeader().setDefaultSectionSize(42);self.table.setShowGrid(False)
-        settings=QWidget();layout=QVBoxLayout(settings);layout.addWidget(label('스크린샷 저장 폴더'));row=QHBoxLayout();self.folder=QLineEdit(self.cfg['folder']);row.addWidget(self.folder,1);self.folder_button=button('변경',self.choose_folder);row.addWidget(self.folder_button);layout.addLayout(row)
-        self.auto=QCheckBox('사진에서 읽은 번호를 확인 없이 바로 제출');self.auto.setChecked(self.cfg['auto']);layout.addWidget(self.auto)
-        self.recursive=QCheckBox('스크린샷 하위 폴더도 확인');self.recursive.setChecked(self.cfg['recursive']);layout.addWidget(self.recursive)
-        layout.addWidget(label('로그인 전 번호는 기다렸다가 로그인 완료 후 자동 처리합니다. 전송 후 결과가 불확실한 번호는 반복 제출하지 않습니다.','hint'))
-        layout.addWidget(label('이 버전에서는 앱 안에서 최초 한 번 로그인하세요. 일반 크롬·엣지 로그인은 자동으로 가져오지 않습니다.','hint'))
-        row=QHBoxLayout();row.addWidget(button('맵 목록 새로고침',self.refresh_maps));row.addWidget(button('기록 폴더 열기',lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.data)))));row.addStretch();layout.addLayout(row)
-        layout.addWidget(button('키 입력 권한 확인',self.keyboard_permissions))
-        self.auto_update_check=QCheckBox('프로그램 시작 시 새 버전 자동 확인');self.auto_update_check.setChecked(self.cfg['auto_update_check'] is not False);layout.addWidget(self.auto_update_check)
-        self.install_on_exit = QCheckBox('새 버전 자동 다운로드 후 프로그램 종료 시 설치')
+        settings=QWidget();layout=QVBoxLayout(settings)
+        language_row = QHBoxLayout()
+        language_row.addWidget(label("Language / 언어"))
+        self.language_choice = QComboBox()
+        self.language_choice.addItem("한국어", "ko")
+        self.language_choice.addItem("English", "en")
+        self.language_choice.setCurrentIndex(int(ENGLISH))
+        self.language_choice.currentIndexChanged.connect(self.save_language)
+        language_row.addWidget(self.language_choice)
+        language_row.addWidget(label("Restart Helper to apply · 재실행 후 적용", "hint"))
+        language_row.addStretch()
+        layout.addLayout(language_row)
+        layout.addWidget(label(tr('스크린샷 저장 폴더')));row=QHBoxLayout();self.folder=QLineEdit(self.cfg['folder']);row.addWidget(self.folder,1);self.folder_button=button(tr('변경'),self.choose_folder);row.addWidget(self.folder_button);layout.addLayout(row)
+        self.auto=QCheckBox(tr('사진에서 읽은 번호를 확인 없이 바로 제출'));self.auto.setChecked(self.cfg['auto']);layout.addWidget(self.auto)
+        self.recursive=QCheckBox(tr('스크린샷 하위 폴더도 확인'));self.recursive.setChecked(self.cfg['recursive']);layout.addWidget(self.recursive)
+        layout.addWidget(label(tr('로그인 전 번호는 기다렸다가 로그인 완료 후 자동 처리합니다. 전송 후 결과가 불확실한 번호는 반복 제출하지 않습니다.'),'hint'))
+        layout.addWidget(label(tr('이 버전에서는 앱 안에서 최초 한 번 로그인하세요. 일반 크롬·엣지 로그인은 자동으로 가져오지 않습니다.'),'hint'))
+        row=QHBoxLayout();row.addWidget(button(tr('맵 목록 새로고침'),self.refresh_maps));row.addWidget(button(tr('기록 폴더 열기'),lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.data)))));row.addStretch();layout.addLayout(row)
+        layout.addWidget(button(tr('키 입력 권한 확인'),self.keyboard_permissions))
+        self.auto_update_check=QCheckBox(tr('프로그램 시작 시 새 버전 자동 확인'));self.auto_update_check.setChecked(self.cfg['auto_update_check'] is not False);layout.addWidget(self.auto_update_check)
+        self.install_on_exit = QCheckBox(tr('새 버전 자동 다운로드 후 프로그램 종료 시 설치'))
         self.install_on_exit.setVisible(sys.platform == 'win32')
         self.install_on_exit.setChecked(sys.platform == 'win32' and self.cfg['install_on_exit'] is True)
         self.install_on_exit.setEnabled(self.auto_update_check.isChecked())
@@ -184,14 +199,14 @@ class Window(QMainWindow):
         layout.addWidget(self.install_on_exit)
         self.pending_update = None
         self.background_update = False
-        self.update_status=label('현재 버전 '+APP_VERSION+' · GitHub 정식 배포본에서 업데이트를 확인합니다.','hint');layout.addWidget(self.update_status)
-        row=QHBoxLayout();self.update_check_button=button('업데이트 확인',self.check_updates);row.addWidget(self.update_check_button)
-        self.update_install_button=button('업데이트 설치 및 재시작',self.install_update);self.update_install_button.setEnabled(False);row.addWidget(self.update_install_button);row.addStretch();layout.addLayout(row)
-        layout.addWidget(label('새 버전은 알림 후 직접 설치합니다. 설치 버튼을 누르면 다운로드·검증 후 Helper를 종료하고 설치한 뒤 다시 실행합니다.','hint'))
+        self.update_status=label(tr('현재 버전 ')+APP_VERSION+tr(' · GitHub 정식 배포본에서 업데이트를 확인합니다.'),'hint');layout.addWidget(self.update_status)
+        row=QHBoxLayout();self.update_check_button=button(tr('업데이트 확인'),self.check_updates);row.addWidget(self.update_check_button)
+        self.update_install_button=button(tr('업데이트 설치 및 재시작'),self.install_update);self.update_install_button.setEnabled(False);row.addWidget(self.update_install_button);row.addStretch();layout.addLayout(row)
+        layout.addWidget(label(tr('새 버전은 알림 후 직접 설치합니다. 설치 버튼을 누르면 다운로드·검증 후 Helper를 종료하고 설치한 뒤 다시 실행합니다.'),'hint'))
         self.auto_update_check.toggled.connect(self.persist)
-        layout.addWidget(label('Helper '+APP_VERSION+' · OCR과 내장 브라우저가 설치 파일에 포함됩니다.','hint'))
+        layout.addWidget(label('Helper '+APP_VERSION+tr(' · OCR과 내장 브라우저가 설치 파일에 포함됩니다.'),'hint'))
         self.logs=QPlainTextEdit();self.logs.setReadOnly(True);self.logs.setMaximumBlockCount(500);self.logs.setMinimumHeight(160);layout.addWidget(self.logs,1)
-        self.settings_scroll=QScrollArea();self.settings_scroll.setWidgetResizable(True);self.settings_scroll.setWidget(settings);self.tabs.addTab(self.settings_scroll,'설정')
+        self.settings_scroll=QScrollArea();self.settings_scroll.setWidgetResizable(True);self.settings_scroll.setWidget(settings);self.tabs.addTab(self.settings_scroll,tr('설정'))
         self.config_widgets=[self.stash_mode,self.account_mode,self.project,self.nickname,self.folder,self.folder_button,self.auto,self.recursive]
         for widget in (self.nickname,self.folder,self.code,self.auth,self.review_project,self.project):widget.setAcceptDrops(False)
         self.project.currentIndexChanged.connect(self.changed);self.nickname.textChanged.connect(self.changed)
@@ -203,9 +218,9 @@ class Window(QMainWindow):
         self.worker.start()
         self.command('warmup')
         self.timer=QTimer(self);self.timer.timeout.connect(self.drain);self.timer.start(50)
-        self.log('내장 브라우저로 로그인과 코드 발급을 처리합니다. 로그인 대기는 자동으로 이어집니다.')
+        self.log(tr('내장 브라우저로 로그인과 코드 발급을 처리합니다. 로그인 대기는 자동으로 이어집니다.'))
         if sys.platform in {'win32','darwin'}:QTimer.singleShot(0,self.register_hotkeys)
-        else:self.hotkey_status.setText('이 운영체제의 자동 입력은 지원하지 않습니다.')
+        else:self.hotkey_status.setText(tr('이 운영체제의 자동 입력은 지원하지 않습니다.'))
         self.account_mode.currentIndexChanged.connect(self.account_mode_changed)
         self.reset_account_results()
         self.refresh_maps()
@@ -217,7 +232,7 @@ class Window(QMainWindow):
     def second_account(self):
         if self.second_browser is None:
             self.second_browser=BrowserPanel(self.data/'embedded_profile_2',profile_name='SCRMapsEmbedded2',**self.account_kwargs)
-            self.tabs.addTab(self.second_browser,'계정 2 · 로그인')
+            self.tabs.addTab(self.second_browser,tr('계정 2 · 로그인'))
             self.second_browser.reveal.connect(lambda:self.tabs.setCurrentWidget(self.second_browser))
             self.second_bridge=BrowserBridge(self.second_browser)
             self.worker.second_gateway=EmbeddedGateway(self.second_bridge,self.closing,**self.account_kwargs)
@@ -235,10 +250,10 @@ class Window(QMainWindow):
         dual=self.account_mode.currentIndex()==1
         for slot,(row,status,choose) in enumerate(self.account_rows):
             row.setVisible(slot==0 or dual)
-            status.setText('조회 전')
+            status.setText(tr('조회 전'))
             choose.setEnabled(False)
         self.load_accounts.setEnabled(True)
-        self.load_accounts.setText('두 계정 최신 코드 불러오기' if dual else '최신 코드 불러오기')
+        self.load_accounts.setText(tr('두 계정 최신 코드 불러오기') if dual else tr('최신 코드 불러오기'))
 
     def account_mode_changed(self):
         self.session_id=time.monotonic_ns()
@@ -253,7 +268,7 @@ class Window(QMainWindow):
     def fetch_account_codes(self):
         try:
             slug=self.selected()
-            if not slug:raise ValueError('조회할 맵을 먼저 선택해 주세요.')
+            if not slug:raise ValueError(tr('조회할 맵을 먼저 선택해 주세요.'))
         except ValueError as exc:
             self.account_rows[0][1].setText(str(exc))
             return
@@ -261,11 +276,11 @@ class Window(QMainWindow):
         self.reset_account_results()
         count=self.account_mode.currentIndex()+1
         if count==2:self.second_account()
-        for _,status,_ in self.account_rows[:count]:status.setText('사이트 조회 중…')
+        for _,status,_ in self.account_rows[:count]:status.setText(tr('사이트 조회 중…'))
         try:self.commands.put_nowait(('account_codes',(self.account_request,slug,count)))
         except queue.Full:
             self.reset_account_results()
-            self.account_rows[0][1].setText('작업이 많아요. 잠시 뒤 다시 눌러 주세요.')
+            self.account_rows[0][1].setText(tr('작업이 많아요. 잠시 뒤 다시 눌러 주세요.'))
             return
         self.load_accounts.setEnabled(False)
 
@@ -284,11 +299,11 @@ class Window(QMainWindow):
         if slot in self.account_results:
             code,project=self.account_results[slot]
             self.next_f8_slot=slot
-            self.display_save(code,project,f'계정 {slot+1}',source='existing')
+            self.display_save(code,project,(f'Account {slot+1}' if ENGLISH else f'계정 {slot+1}'),source='existing')
 
     def command(self,name,payload=None):
         try:self.commands.put_nowait((name,payload))
-        except queue.Full:self.events.put(('log',{'text':'작업이 쌓여 있어요. 잠시 기다려 주세요.'}))
+        except queue.Full:self.events.put(('log',{'text':tr('작업이 쌓여 있어요. 잠시 기다려 주세요.')}))
 
     def log(self,text):self.logs.appendPlainText(time.strftime('%H:%M:%S  ')+text)
     def selected(self):
@@ -296,13 +311,22 @@ class Window(QMainWindow):
 
     def config(self):
         cfg=copy.deepcopy(self.cfg);slug=self.selected();nick=self.nickname.text().strip()
-        if not nick:raise ValueError('게임 닉네임을 입력해 주세요.')
+        if not nick:raise ValueError(tr('게임 닉네임을 입력해 주세요.'))
         if self.account_mode.currentIndex()==1:self.second_account()
         if self.stash_mode.isChecked():
-            if slug and slug!='class-rpg':raise ValueError('보관함은 직업키우기 2를 선택해 주세요.')
+            if slug and slug!='class-rpg':raise ValueError(tr('보관함은 직업키우기 2를 선택해 주세요.'))
             slug='class-rpg'
         cfg.update(session=self.session_id,stash=self.stash_mode.isChecked(),dual_accounts=self.account_mode.currentIndex()==1,project=slug,auto_map=not bool(slug),nickname=nick,folder=self.folder.text().strip(),auto=self.auto.isChecked(),recursive=self.recursive.isChecked())
         return cfg
+
+    def save_language(self):
+        try:
+            (self.data / "ui-language.txt").write_text(self.language_choice.currentData(), encoding="utf-8")
+        except OSError as exc:
+            self.language_choice.blockSignals(True)
+            self.language_choice.setCurrentIndex(int(ENGLISH))
+            self.language_choice.blockSignals(False)
+            QMessageBox.warning(self, "Language / 언어", str(exc))
 
     def persist(self):
         self.cfg.update(folder=self.folder.text().strip(),nickname=self.nickname.text().strip(),auto=self.auto.isChecked(),recursive=self.recursive.isChecked())
@@ -343,7 +367,7 @@ class Window(QMainWindow):
         for slug, name in games.items():
             self.project.addItem(name, slug)
         if current and current not in games:
-            self.project.addItem('기존 선택 · ' + current, current)
+            self.project.addItem(tr('기존 선택 · ') + current, current)
         self.project.setCurrentIndex(self.project.findData(current))
         self.project.blockSignals(False)
         self.cfg['maps'] = [dict(slug=slug, name=name) for slug, name in games.items()]
@@ -351,18 +375,18 @@ class Window(QMainWindow):
     def refresh_maps(self):
         def run():
             try:self.events.put(('maps',{'maps':fetch_maps()}))
-            except Exception:self.events.put(('log',{'text':'맵 목록을 불러오지 못했어요. 사진에서 맵 주소를 찾는 기능은 사용할 수 있어요.'}))
+            except Exception:self.events.put(('log',{'text':tr('맵 목록을 불러오지 못했어요. 사진에서 맵 주소를 찾는 기능은 사용할 수 있어요.')}))
         threading.Thread(target=run,daemon=True).start()
 
     def clear_code(self):
         self.typer.stop()
         self.typer.job_id+=1
         self.current_save=None;self.code.clear();self.copy_button.setEnabled(False);self.typer_button.setEnabled(False)
-        self.confirmed_prefix.clear();self.update_resume_hint();self.typing_overlay.setText('코드를 선택해 주세요.\n표시는 키 전송 기준입니다. 게임 반영은 직접 확인하세요.');self.typing_overlay.adjustSize()
+        self.confirmed_prefix.clear();self.update_resume_hint();self.typing_overlay.setText(tr('코드를 선택해 주세요.\n표시는 키 전송 기준입니다. 게임 반영은 직접 확인하세요.'));self.typing_overlay.adjustSize()
 
     def stage(self,phase,text):
-        names={'ready':'준비','watching':'스크린샷 대기 중','reading':'사진을 읽고 있어요','submitting':'세이브 코드를 가져오는 중','login':'로그인 대기 · 완료 후 자동 처리','review':'확인이 필요해요','done':'저장이 완료됐어요','stopped':'자동 저장 중지'}
-        self.phase.setText(names.get(phase,'준비'));self.status.setText(text);self.review.setVisible(phase=='review')
+        names={'ready':tr('준비'),'watching':tr('스크린샷 대기 중'),'reading':tr('사진을 읽고 있어요'),'submitting':tr('세이브 코드를 가져오는 중'),'login':tr('로그인 대기 · 완료 후 자동 처리'),'review':tr('확인이 필요해요'),'done':tr('저장이 완료됐어요'),'stopped':tr('자동 저장 중지')}
+        self.phase.setText(names.get(phase,tr('준비')));self.status.setText(text);self.review.setVisible(phase=='review')
         if phase=='review':QTimer.singleShot(0,lambda:self.save_scroll.ensureWidgetVisible(self.review))
         active={'ready':0,'watching':0,'reading':1,'submitting':2,'done':2}.get(phase,-1)
         for index,chip in enumerate(self.steps):
@@ -371,33 +395,33 @@ class Window(QMainWindow):
     def show_browser(self):self.tabs.setCurrentIndex(1)
     def login(self):
         try:self.command('login',{'project':self.selected()});self.show_browser()
-        except ValueError as exc:QMessageBox.information(self,'맵 확인',str(exc))
+        except ValueError as exc:QMessageBox.information(self,tr('맵 확인'),str(exc))
 
     def choose_folder(self):
-        path=QFileDialog.getExistingDirectory(self,'스타크래프트 스크린샷 폴더',self.folder.text())
+        path=QFileDialog.getExistingDirectory(self,tr('스타크래프트 스크린샷 폴더'),self.folder.text())
         if path:self.folder.setText(path);self.persist()
 
     def toggle_watch(self):
         if self.watch_cancel:
-            self.watch_cancel.set();self.watch_cancel=None;self.watch_button.setText('자동 저장 시작')
+            self.watch_cancel.set();self.watch_cancel=None;self.watch_button.setText(tr('자동 저장 시작'))
             for widget in self.config_widgets:widget.setEnabled(True)
-            self.stage('stopped','새 사진 감지를 중지했어요. 이미 보낸 요청은 결과를 확인합니다.');return
+            self.stage('stopped',tr('새 사진 감지를 중지했어요. 이미 보낸 요청은 결과를 확인합니다.'));return
         try:
             cfg=self.config()
             if not cfg['folder'] or not Path(cfg['folder']).is_dir():
-                self.tabs.setCurrentIndex(3);raise ValueError('설정에서 스크린샷 폴더를 한 번 선택해 주세요.')
+                self.tabs.setCurrentIndex(3);raise ValueError(tr('설정에서 스크린샷 폴더를 한 번 선택해 주세요.'))
             watch=NewFiles(Path(cfg['folder']),cfg['recursive']);self.persist()
-        except Exception as exc:QMessageBox.information(self,'설정 확인',str(exc));return
+        except Exception as exc:QMessageBox.information(self,tr('설정 확인'),str(exc));return
         self.session_id=time.monotonic_ns()
         cfg['session']=self.session_id
         self.pending_cfg=None
         self.clear_code()
         self.reset_account_results()
-        self.route_hint.setText('다음 제출 · 계정 1')
+        self.route_hint.setText(tr('다음 제출 · 계정 1'))
         cancel=threading.Event();self.watch_cancel=cancel
-        self.watch_button.setText('자동 저장 중지')
+        self.watch_button.setText(tr('자동 저장 중지'))
         for widget in self.config_widgets:widget.setEnabled(False)
-        self.stage('watching','아이템 사진을 모두 찍고 보관 후 받은 인증 사진을 마지막에 찍어 주세요.' if cfg['stash'] else '스타에서 인증번호 화면을 띄우고 스크린샷 키만 눌러 주세요.')
+        self.stage('watching',tr('아이템 사진을 모두 찍고 보관 후 받은 인증 사진을 마지막에 찍어 주세요.') if cfg['stash'] else tr('스타에서 인증번호 화면을 띄우고 스크린샷 키만 눌러 주세요.'))
         def run():
             while not cancel.wait(.25) and not self.closing.is_set():
                 try:
@@ -410,8 +434,8 @@ class Window(QMainWindow):
 
     def import_image(self):
         try:cfg=self.config()
-        except ValueError as exc:QMessageBox.information(self,'닉네임',str(exc));return
-        path,_=QFileDialog.getOpenFileName(self,'인증번호 스크린샷','','이미지 (*.png *.jpg *.jpeg *.bmp *.pcx *.tga *.webp)')
+        except ValueError as exc:QMessageBox.information(self,tr('닉네임'),str(exc));return
+        path,_=QFileDialog.getOpenFileName(self,tr('인증번호 스크린샷'),'',tr('이미지 (*.png *.jpg *.jpeg *.bmp *.pcx *.tga *.webp)'))
         if path:self.persist();self.command('image',{'path':Path(path),'cfg':cfg,'cancel':threading.Event()})
 
     def drop_path(self,mime):
@@ -429,45 +453,45 @@ class Window(QMainWindow):
         path=self.drop_path(event.mimeData())
         if not path:event.ignore();return
         try:cfg=self.config()
-        except ValueError as exc:QMessageBox.information(self,'닉네임',str(exc));event.ignore();return
+        except ValueError as exc:QMessageBox.information(self,tr('닉네임'),str(exc));event.ignore();return
         self.persist();self.command('image',{'path':path,'cfg':cfg,'cancel':threading.Event()});event.acceptProposedAction()
 
     def manual_submit(self,retry):
         try:
             auth=valid_code(self.auth.text());cfg=copy.deepcopy(self.pending_cfg) if self.pending_cfg else self.config()
             cfg['project']=project_slug(self.review_project.text() or cfg.get('project') or self.selected())
-            if retry and QMessageBox.question(self,'전송 결과 확인','SCRMaps 탭에서 이전 요청 결과를 확인했나요?\n이미 전송됐을 수 있는 번호를 다시 제출합니다.')!=QMessageBox.StandardButton.Yes:return
-            if cfg.get('session',self.session_id)!=self.session_id:raise ValueError('저장 세션이 바뀌었어요. 사진을 다시 선택해 주세요.')
+            if retry and QMessageBox.question(self,tr('전송 결과 확인'),tr('SCRMaps 탭에서 이전 요청 결과를 확인했나요?\n이미 전송됐을 수 있는 번호를 다시 제출합니다.'))!=QMessageBox.StandardButton.Yes:return
+            if cfg.get('session',self.session_id)!=self.session_id:raise ValueError(tr('저장 세션이 바뀌었어요. 사진을 다시 선택해 주세요.'))
             self.clear_code();self.command('submit',{'auth':auth,'cfg':cfg,'image_hash':self.pending_hash,'retry':retry})
-        except ValueError as exc:QMessageBox.information(self,'번호 확인',str(exc))
+        except ValueError as exc:QMessageBox.information(self,tr('번호 확인'),str(exc))
 
     def display_save(self,code,project,nickname,source='issued'):
         code=valid_save_code(code,project)
         self.typer.stop()
         self.typer.job_id+=1
-        title='사이트에 보관된 세이브 코드' if source=='existing' else '발급된 세이브 코드'
+        title=tr('사이트에 보관된 세이브 코드') if source=='existing' else tr('발급된 세이브 코드')
         self.save_project=project_slug(project)
         self.current_save=code;self.code.setText(code);self.save_label.setText(f'{title} · /{project} · {nickname}')
-        self.confirmed_prefix.clear();self.update_resume_hint();self.typing_overlay.setText('키 전송 대기 · F8 입력 / F9 중단\n'+code+'\n표시는 키 전송 기준입니다. 게임 반영은 직접 확인하세요.');self.typing_overlay.adjustSize()
+        self.confirmed_prefix.clear();self.update_resume_hint();self.typing_overlay.setText(tr('키 전송 대기 · F8 입력 / F9 중단\n')+code+tr('\n표시는 키 전송 기준입니다. 게임 반영은 직접 확인하세요.'));self.typing_overlay.adjustSize()
         self.code.setToolTip(code)
-        self.copy_button.setEnabled(True);self.typer_button.setEnabled(True);self.stage('done','사이트의 최근 코드를 읽었어요.' if source=='existing' else '발급된 코드를 보관했어요. 다음 스크린샷도 계속 처리합니다.');self.tabs.setCurrentIndex(0)
+        self.copy_button.setEnabled(True);self.typer_button.setEnabled(True);self.stage('done',tr('사이트의 최근 코드를 읽었어요.') if source=='existing' else tr('발급된 코드를 보관했어요. 다음 스크린샷도 계속 처리합니다.'));self.tabs.setCurrentIndex(0)
 
     def copy_code(self):
         if self.current_save:
-            QApplication.clipboard().setText(self.current_save);self.copy_button.setText('복사했어요')
-            QTimer.singleShot(1300,lambda:self.copy_button.setText('코드 복사'))
+            QApplication.clipboard().setText(self.current_save);self.copy_button.setText(tr('복사했어요'))
+            QTimer.singleShot(1300,lambda:self.copy_button.setText(tr('코드 복사')))
 
     def open_typer(self):
-        text='스타 입력 칸을 열고 한/영을 영문으로 바꾼 뒤 F8을 누르세요. Enter 2회는 체크한 경우에만 입력합니다. F9로 중단 후, 스타에 실제로 남은 앞부분을 위 칸에 적으면 나머지만 이어 입력합니다. 전송 수로는 렉이나 실제 입력 여부를 알 수 없어요.'
-        if sys.platform=='darwin':text+=' 맥에서 F8이 미디어 키라면 Fn(지구본)+F8을 누르세요.'
+        text=tr('스타 입력 칸을 열고 한/영을 영문으로 바꾼 뒤 F8을 누르세요. Enter 2회는 체크한 경우에만 입력합니다. F9로 중단 후, 스타에 실제로 남은 앞부분을 위 칸에 적으면 나머지만 이어 입력합니다. 전송 수로는 렉이나 실제 입력 여부를 알 수 없어요.')
+        if sys.platform=='darwin':text+=tr(' 맥에서 F8이 미디어 키라면 Fn(지구본)+F8을 누르세요.')
         self.typing_status.setText(text)
 
     def update_resume_hint(self):
         if not self.current_save:
-            self.resume_hint.setText('먼저 발급된 코드나 보관 기록의 코드를 선택해 주세요.');return
+            self.resume_hint.setText(tr('먼저 발급된 코드나 보관 기록의 코드를 선택해 주세요.'));return
         try:
             code,index=typing_options(self.current_save,self.confirmed_prefix.text())
-            self.resume_hint.setText(('확인한 앞부분 %s자 · F8로 나머지 입력: %s' % (index,code[index:] or '(없음 · Enter 옵션만 적용)')) if index else '처음부터 입력합니다. 스타 입력 칸을 비운 뒤 F8을 누르세요.')
+            self.resume_hint.setText((tr('확인한 앞부분 %s자 · F8로 나머지 입력: %s') % (index,code[index:] or tr('(없음 · Enter 옵션만 적용)'))) if index else tr('처음부터 입력합니다. 스타 입력 칸을 비운 뒤 F8을 누르세요.'))
         except ValueError as exc:self.resume_hint.setText(str(exc))
 
     def toggle_typing_overlay(self,*_args):
@@ -490,13 +514,13 @@ class Window(QMainWindow):
             self.register_hotkeys()
         if self.typer.backend is None:return
         text=self.typer.backend.request_permissions()
-        if sys.platform=='win32':text='F8/F9 감지 중입니다. 스타와 Helper를 같은 일반 권한으로 실행하세요. F8을 누르면 감지 시각이 표시됩니다.'
-        self.hotkey_status.setText(text or '키보드 권한이 준비됐어요. 맥에서는 필요하면 Fn+F8을 사용하세요.')
+        if sys.platform=='win32':text=tr('F8/F9 감지 중입니다. 스타와 Helper를 같은 일반 권한으로 실행하세요. F8을 누르면 감지 시각이 표시됩니다.')
+        self.hotkey_status.setText(text or tr('키보드 권한이 준비됐어요. 맥에서는 필요하면 Fn+F8을 사용하세요.'))
         self.log(self.hotkey_status.text())
 
     def check_updates(self):
         if self.updater.check():
-            self.update_status.setText('새 버전 확인 중…');self.update_check_button.setEnabled(False);self.update_install_button.setEnabled(False);self.update_banner.setEnabled(False)
+            self.update_status.setText(tr('새 버전 확인 중…'));self.update_check_button.setEnabled(False);self.update_install_button.setEnabled(False);self.update_banner.setEnabled(False)
 
     def prepare_automatic_update(self):
         if (self.auto_update_check.isChecked() and self.install_on_exit.isChecked()
@@ -510,7 +534,7 @@ class Window(QMainWindow):
             self.update_event(self.pending_update)
             return
         if self.available_release and self.updater.prepare(self.available_release):
-            self.update_status.setText('업데이트 다운로드를 시작합니다.');self.update_install_button.setEnabled(False);self.update_check_button.setEnabled(False);self.update_banner.setEnabled(False)
+            self.update_status.setText(tr('업데이트 다운로드를 시작합니다.'));self.update_install_button.setEnabled(False);self.update_check_button.setEnabled(False);self.update_banner.setEnabled(False)
         else:
             self.background_update = False
 
@@ -522,7 +546,7 @@ class Window(QMainWindow):
         if state == 'error':
             self.background_update = False
         if state=='available':
-            self.available_release=p['release'];self.update_banner.setText('새 버전 '+self.available_release.version+' · 업데이트 설치 및 재시작');self.update_banner.show()
+            self.available_release=p['release'];self.update_banner.setText(tr('새 버전 ')+self.available_release.version+tr(' · 업데이트 설치 및 재시작'));self.update_banner.show()
         elif state=='current':self.available_release=None;self.update_banner.hide()
         if state in {'available','current','error'}:
             self.update_check_button.setEnabled(True);self.update_install_button.setEnabled(self.available_release is not None);self.update_banner.setEnabled(True);self.log(p['text'])
@@ -531,13 +555,13 @@ class Window(QMainWindow):
         elif state == 'downloading':
             self.update_banner.setText(p['text'])
         elif state == 'error' and self.available_release:
-            self.update_banner.setText('업데이트 재시도 · ' + self.available_release.version)
+            self.update_banner.setText(tr('업데이트 재시도 · ') + self.available_release.version)
         if state=='ready':
             if self.background_update:
                 self.background_update = False
                 self.pending_update = p
-                self.update_status.setText('다운로드 완료 · 종료 시 자동 설치 옵션을 켜 두면 종료할 때 설치합니다.')
-                self.update_banner.setText('새 버전 준비 완료 · 지금 설치 및 재시작')
+                self.update_status.setText(tr('다운로드 완료 · 종료 시 자동 설치 옵션을 켜 두면 종료할 때 설치합니다.'))
+                self.update_banner.setText(tr('새 버전 준비 완료 · 지금 설치 및 재시작'))
                 self.update_install_button.setEnabled(True)
                 self.update_banner.setEnabled(True)
                 return
@@ -552,17 +576,17 @@ class Window(QMainWindow):
 
     def hotkey_pressed(self,payload):
         if self.closing.is_set():return
-        key=payload['key'];text=time.strftime('%H:%M:%S')+' · '+key+' 감지'
+        key=payload['key'];text=time.strftime('%H:%M:%S')+' · '+key+tr(' 감지')
         self.hotkey_status.setText(text);self.log(text)
         if key=='F9':self.typer.stop();return
         try:
             keyboard=self.typer.backend
-            self.log('입력 대상: '+keyboard.describe_target(payload['target']))
+            self.log(tr('입력 대상: ')+keyboard.describe_target(payload['target']))
         except OSError as exc:self.typing_status.setText(str(exc));self.log(str(exc));return
         if self.account_mode.currentIndex()==1 and self.account_results:
             slot=self.next_f8_slot
             if slot not in self.account_results:
-                self.typing_status.setText(f'계정 {slot+1} 코드를 기다리는 중입니다.')
+                self.typing_status.setText((f'Waiting for account {slot+1}.' if ENGLISH else f'계정 {slot+1} 코드를 기다리는 중입니다.'))
                 return
             code,slug=self.account_results[slot]
             if self.typer.thread and self.typer.thread.is_alive():return
@@ -570,13 +594,13 @@ class Window(QMainWindow):
             if self.typer.start(code,expected_target=payload['target'],enter_twice=self.enter_twice.isChecked(),speed=self.typing_speed.currentData(),confirmed_prefix=prefix):
                 self.current_save=code
                 self.code.setText(code)
-                self.save_label.setText(f'계정 {slot+1} · /{slug}')
+                self.save_label.setText((f'Account {slot+1} · /{slug}' if ENGLISH else f'계정 {slot+1} · /{slug}'))
                 self.confirmed_prefix.clear()
                 self.next_f8_slot=1-slot
             return
         if self.current_save:self.typer.start(self.current_save,expected_target=payload['target'],enter_twice=self.enter_twice.isChecked(),speed=self.typing_speed.currentData(),confirmed_prefix=self.confirmed_prefix.text())
         else:
-            text='F8 감지됨 · 먼저 발급된 코드나 보관 기록의 코드를 선택해 주세요.'
+            text=tr('F8 감지됨 · 먼저 발급된 코드나 보관 기록의 코드를 선택해 주세요.')
             self.typing_status.setText(text);self.log(text)
 
     def select_history(self,row,_column):
@@ -584,15 +608,15 @@ class Window(QMainWindow):
         self.ocr_preview.clear();self.auth_candidates.clear();self.auth_candidates.hide()
         item=self.rows[row]
         if (self.account_mode.currentIndex()==1 or item['nickname'].endswith((' · 계정 1',' · 계정 2'))) and not verified_save(item):
-            self.stage('review','두 계정 기록은 해당 계정으로 로그인한 뒤 원본 인증 사진을 다시 불러오세요.')
+            self.stage('review',tr('두 계정 기록은 해당 계정으로 로그인한 뒤 원본 인증 사진을 다시 불러오세요.'))
             return
         self.auth.setText(item['auth']);self.review_project.setText(item['project']);self.pending_hash=item['image_hash'];self.pending_cfg={'project':item['project'],'nickname':item['nickname']}
         if verified_save(item):self.display_save(item['save'],item['project'],item['nickname'],source='existing' if item['status']=='recovered' else 'issued')
         elif item['status'] in {'ok','recovered','check','submitting'}:
             self.clear_code();self.pending_cfg['auto']=True
             self.command('submit',{'auth':item['auth'],'cfg':self.pending_cfg,'image_hash':item['image_hash']})
-        elif item['status'] in {'login','recover_login'}:self.stage('login','로그인이 끝나면 이 번호를 자동으로 처리해요.');self.show_browser()
-        else:self.clear_code();self.stage('review',item['detail'] or '사이트의 이전 처리 결과를 확인해 주세요.')
+        elif item['status'] in {'login','recover_login'}:self.stage('login',tr('로그인이 끝나면 이 번호를 자동으로 처리해요.'));self.show_browser()
+        else:self.clear_code();self.stage('review',item['detail'] or tr('사이트의 이전 처리 결과를 확인해 주세요.'))
 
     def drain(self):
         try:
@@ -609,14 +633,14 @@ class Window(QMainWindow):
                         self.reset_account_results()
                     if kind=='route_pending':
                         self.account_results.pop(slot,None)
-                        self.account_rows[slot][1].setText('인증 처리 중')
+                        self.account_rows[slot][1].setText(tr('인증 처리 중'))
                         self.account_rows[slot][2].setEnabled(False)
                         continue
                     self.account_results[slot]=(p['code'],p['project'])
                     _,status,choose=self.account_rows[slot]
                     status.setText(p['code'])
                     choose.setEnabled(True)
-                    self.stage('done',f"계정 {slot+1} 코드가 준비됐어요.")
+                    self.stage('done',(f"Account {slot+1} is ready." if ENGLISH else f"계정 {slot+1} 코드가 준비됐어요."))
                 elif kind=='account_code':self.account_result(p)
                 elif kind=='update':self.update_event(p)
                 elif kind=='live_prompt':
@@ -634,14 +658,14 @@ class Window(QMainWindow):
                     if kind=='typing':self.log(p['text'])
                     if 'sent' in p:
                         index=p['sent'];code=p['code']
-                        self.typing_overlay.setText(p['text']+'\n보낸 앞부분: '+(code[:index] or '(없음)')+'\n남은 코드: '+(code[index:] or '(없음)')+'\n표시는 키 전송 기준입니다. 게임 반영은 직접 확인하세요.')
+                        self.typing_overlay.setText(p['text']+tr('\n보낸 앞부분: ')+(code[:index] or tr('(없음)'))+tr('\n남은 코드: ')+(code[index:] or tr('(없음)'))+tr('\n표시는 키 전송 기준입니다. 게임 반영은 직접 확인하세요.'))
                         self.typing_overlay.adjustSize()
                 elif kind=='stage':self.stage(p['phase'],p['text'])
-                elif kind=='connection':self.login_button.setText('로그인됨 · SCRMaps' if p['connected'] is True else '앱에서 로그인' if p['connected'] is False else 'SCRMaps 열기')
+                elif kind=='connection':self.login_button.setText(tr('로그인됨 · SCRMaps') if p['connected'] is True else tr('앱에서 로그인') if p['connected'] is False else tr('SCRMaps 열기'))
                 elif kind=='browser':self.show_browser()
                 elif kind=='maps':self.set_maps(p['maps']);self.persist()
                 elif kind=='recognition':
-                    result=p['result'];self.clear_code();self.pending_cfg=p['cfg'];self.pending_hash=p['image_hash'];self.auth.setText(result.code);self.review_project.setText(p['cfg'].get('project',''));self.review_label.setText(result.message or '번호와 맵을 확인해 주세요.');self.last_image.setText(f"최근 사진: {Path(p['path']).name} · 번호: {result.code or '확인 필요'} · 맵: {result.project or '확인 필요'}")
+                    result=p['result'];self.clear_code();self.pending_cfg=p['cfg'];self.pending_hash=p['image_hash'];self.auth.setText(result.code);self.review_project.setText(p['cfg'].get('project',''));self.review_label.setText(result.message or tr('번호와 맵을 확인해 주세요.'));self.last_image.setText((f"Latest: {Path(p['path']).name} · Code: {result.code or 'check'} · Map: {result.project or 'check'}" if ENGLISH else f"최근 사진: {Path(p['path']).name} · 번호: {result.code or '확인 필요'} · 맵: {result.project or '확인 필요'}"))
                     self.ocr_preview.clear();self.auth_candidates.clear();self.auth_candidates.addItems(result.alternatives);self.auth_candidates.setVisible(len(result.alternatives)>1)
                     if result.box:
                         image_reader=QImageReader(p['path']);image_reader.setAutoTransform(True);image=QPixmap.fromImage(image_reader.read())
@@ -651,15 +675,17 @@ class Window(QMainWindow):
                 elif kind=='pending':self.pending_cfg=p['cfg'];self.pending_hash=p['image_hash'];self.auth.setText(p['auth']);self.review_project.setText(p['cfg'].get('project',''))
                 elif kind=='save':self.display_save(**p)
                 elif kind=='history':
-                    self.rows=p['rows'];self.table.setRowCount(len(self.rows));names={'ok':'발급 완료','recovered':'사이트 코드 복구','recover_login':'코드 복구 · 로그인 대기','login':'로그인 대기','check':'결과 확인','submitting':'처리 확인','paused':'중지됨'}
+                    self.rows=p['rows'];self.table.setRowCount(len(self.rows));names={'ok':tr('발급 완료'),'recovered':tr('사이트 코드 복구'),'recover_login':tr('코드 복구 · 로그인 대기'),'login':tr('로그인 대기'),'check':tr('결과 확인'),'submitting':tr('처리 확인'),'paused':tr('중지됨')}
                     for i,item in enumerate(self.rows):
                         for j,key in enumerate(['created','project','nickname','save','status']):
                             value=names.get(item[key],item[key]) if key=='status' else item[key]
+                            if ENGLISH and key == 'nickname' and value.endswith((' · 계정 1', ' · 계정 2')):
+                                value = value.rsplit(' · ', 1)[0] + ' · Account ' + value[-1]
                             if item['status'] in {'ok','recovered'} and not verified_save(item):
-                                if key=='save':value='사이트에서 다시 확인'
-                                elif key=='status':value='이전 버전 코드 · 재확인'
+                                if key=='save':value=tr('사이트에서 다시 확인')
+                                elif key=='status':value=tr('이전 버전 코드 · 재확인')
                             self.table.setItem(i,j,QTableWidgetItem(value))
-                elif kind=='fatal':QMessageBox.critical(self,'프로그램 오류',p['text'])
+                elif kind=='fatal':QMessageBox.critical(self,tr('프로그램 오류'),p['text'])
         except queue.Empty:pass
 
     def closeEvent(self,event):
@@ -672,12 +698,12 @@ class Window(QMainWindow):
             try:
                 launch_installer(Path(update['path']), update['release'], self.data, restart=False)
             except (OSError, ValueError) as exc:
-                QMessageBox.warning(self, '자동 업데이트 실패', str(exc))
+                QMessageBox.warning(self, tr('자동 업데이트 실패'), str(exc))
         self.shutdown_started=True
         self.typing_overlay.hide()
         self.closing.set();self.timer.stop()
         try:self.persist()
-        except OSError as exc:self.log('설정 저장 오류: '+str(exc))
+        except OSError as exc:self.log(tr('설정 저장 오류: ')+str(exc))
         if self.hotkeys:self.hotkeys.cancel.set()
         self.typer.stop()
         if self.watch_cancel:self.watch_cancel.set()
@@ -707,14 +733,14 @@ def main():
         ctypes.windll.kernel32.CreateMutexW.restype=ctypes.c_void_p
         mutex=ctypes.windll.kernel32.CreateMutexW(None,False,'Local\\SCRMapsHelper_v1')
         if ctypes.windll.kernel32.GetLastError()==183:
-            ctypes.windll.user32.MessageBoxW(None,'이미 실행 중인 SCRMaps Helper를 사용해 주세요.','SCRMaps Helper',0x40);return
+            ctypes.windll.user32.MessageBoxW(None,tr('이미 실행 중인 SCRMaps Helper를 사용해 주세요.'),'SCRMaps Helper',0x40);return
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app=QApplication(sys.argv);app.setQuitOnLastWindowClosed(False);app.setApplicationName('SCRMaps Helper');app.setWindowIcon(QIcon(str(ROOT/'assets'/'helper.png')))
     if sys.platform=='darwin':
         DATA.mkdir(parents=True,exist_ok=True)
         instance_lock=QLockFile(str(DATA/'instance.lock'));instance_lock.setStaleLockTime(0)
         if not instance_lock.tryLock(0):
-            QMessageBox.information(None,'SCRMaps Helper','이미 실행 중인 SCRMaps Helper를 사용해 주세요.');return
+            QMessageBox.information(None,'SCRMaps Helper',tr('이미 실행 중인 SCRMaps Helper를 사용해 주세요.'));return
     window=Window();window.show();status=app.exec()
     # Destroy Qt while its Python wrappers/runtime are still alive, rather than
     # leaving browser/application teardown to CPython interpreter finalization.

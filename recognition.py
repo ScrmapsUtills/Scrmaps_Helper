@@ -4,6 +4,7 @@ RapidOCR 1.4.4's text_rec(..., return_word_box=True) retains per-character
 confidence; its top-level use_det=False result drops that metadata.
 """
 from __future__ import annotations
+from language import tr, ENGLISH
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -312,7 +313,7 @@ class Reader:
     def read(self, path, _legacy_roi=None, _fast=False):
         with Image.open(path) as source:
             if source.width*source.height > 32_000_000:
-                raise ValueError("이미지가 너무 큽니다. 게임 스크린샷을 선택하세요.")
+                raise ValueError(tr("이미지가 너무 큽니다. 게임 스크린샷을 선택하세요."))
             source = ImageOps.exif_transpose(source).convert("RGB")
         green, cyan = color_masks(source)
         # Remove the resource bar before grouping glyphs, even if OCR
@@ -349,18 +350,18 @@ class Reader:
                        and any('A' <= c <= 'Z' for c in row['code']))
             candidates.append(row)
         if not candidates:
-            return Recognition(message="인증번호가 보이는 게임 스크린샷인지 확인해 주세요.")
+            return Recognition(message=tr("인증번호가 보이는 게임 스크린샷인지 확인해 주세요."))
         candidates.sort(key=lambda c: (c['trusted'], c['score']), reverse=True)
         best = candidates[0]
         unique = {(c['code'], c['project']) for c in candidates}
         if _fast and (len(unique) != 1 or not best['project']):
-            return Recognition(message="인증 코드와 맵 주소가 한 쌍만 보이도록 다시 찍어 주세요.")
+            return Recognition(message=tr("인증 코드와 맵 주소가 한 쌍만 보이도록 다시 찍어 주세요."))
         certain = best['trusted'] and len(unique) == 1
         alternatives = list(dict.fromkeys(code for c in candidates for code in c['alternatives']))
-        reason = "번호 전체·글자별·부분 구간 검사가 일치했어요."
+        reason = tr("번호 전체·글자별·부분 구간 검사가 일치했어요.")
         if not certain:
             positions = ', '.join(map(str, best['uncertain']))
-            reason = (f"왼쪽부터 {positions}번째 글자를 확인해 주세요." if positions else
-                      "번호 또는 맵 주소를 확정하지 못했어요. 확대 원본과 비교해 주세요.")
-        if _fast:reason="인식한 번호를 자동 제출해 세이브 코드를 가져옵니다."
+            reason = ((f"Check character positions {positions}, counting from the left." if ENGLISH else f"왼쪽부터 {positions}번째 글자를 확인해 주세요.") if positions else
+                      tr("번호 또는 맵 주소를 확정하지 못했어요. 확대 원본과 비교해 주세요."))
+        if _fast:reason=tr("인식한 번호를 자동 제출해 세이브 코드를 가져옵니다.")
         return Recognition(best['code'], certain, best['score'], alternatives, best['project'], best['box'], reason, best['uncertain'])

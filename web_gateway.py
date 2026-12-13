@@ -4,6 +4,7 @@ No private API calls, password collection or CAPTCHA/2FA handling.
 """
 from __future__ import annotations
 
+from language import tr, ENGLISH
 import re
 import time
 import urllib.request
@@ -50,7 +51,7 @@ def fetch_maps():
     parser = MapParser()
     parser.feed(html)
     if not parser.cards:
-        raise SiteError("SCRMaps에서 게임 목록을 찾지 못했어요.")
+        raise SiteError(tr("SCRMaps에서 게임 목록을 찾지 못했어요."))
     return [{"slug":slug,"name":name} for slug,name in parser.cards.items()]
 
 
@@ -165,7 +166,7 @@ class Gateway:
             except Exception as exc:
                 failures.append(str(exc).splitlines()[0])
         self.close()
-        raise SiteError("브라우저를 열지 못했습니다. Edge 또는 Chrome을 설치하고 재시도하세요. " + " / ".join(failures))
+        raise SiteError(tr("브라우저를 열지 못했습니다. Edge 또는 Chrome을 설치하고 재시도하세요. ") + " / ".join(failures))
 
     def open_login(self, slug):
         self.ensure()
@@ -189,20 +190,20 @@ class Gateway:
         url = BASE + submission_path(slug)
         response = self.page.goto(url, wait_until="domcontentloaded", timeout=25_000)
         if response and response.status >= 400:
-            raise SiteError(f"맵 페이지를 열 수 없습니다 (HTTP {response.status}). 맵 주소를 확인하세요.")
+            raise SiteError((f"Could not open the map (HTTP {response.status}). Check its address." if ENGLISH else f"맵 페이지를 열 수 없습니다 (HTTP {response.status}). 맵 주소를 확인하세요."))
         if urlsplit(self.page.url).hostname not in {"www.scrmaps.com", "scrmaps.com"}:
-            raise LoginRequired("사이트 로그인 화면에서 로그인을 완료한 뒤 다시 제출하세요.")
+            raise LoginRequired(tr("사이트 로그인 화면에서 로그인을 완료한 뒤 다시 제출하세요."))
         try:
             field = self.page.locator('input[name="code"][minlength]').first
             field.wait_for(state="visible", timeout=10_000)
         except Exception as exc:
             body = self.page.locator("body").inner_text()
             if re.search(r"로그인|Sign in|nickname|닉네임", body, re.I):
-                raise LoginRequired("전용 브라우저에서 Battle.net 로그인과 사이트 닉네임 설정을 완료하세요.") from exc
-            raise SiteError("인증번호 입력창을 찾지 못했습니다. 이 맵의 코드 방식 또는 사이트 화면이 변경되었을 수 있습니다.") from exc
+                raise LoginRequired(tr("전용 브라우저에서 Battle.net 로그인과 사이트 닉네임 설정을 완료하세요.")) from exc
+            raise SiteError(tr("인증번호 입력창을 찾지 못했습니다. 이 맵의 코드 방식 또는 사이트 화면이 변경되었을 수 있습니다.")) from exc
         form = field.locator("xpath=ancestor::form[1]")
         if form.locator('input[type="number"],input[name="field"]').count():
-            raise SiteError("항목별 코드를 입력하는 맵은 이 버전의 자동 제출 대상이 아닙니다.")
+            raise SiteError(tr("항목별 코드를 입력하는 맵은 이 버전의 자동 제출 대상이 아닙니다."))
         return field, form
 
     def submit(self, slug, auth, cancelled=lambda:False):
@@ -211,27 +212,27 @@ class Gateway:
         length = int(field.get_attribute("maxlength") or 64)
         minimum = int(field.get_attribute("minlength") or 5)
         if not minimum <= len(auth) <= length:
-            raise SiteError(f"인증번호 길이가 맵의 입력 길이와 다릅니다 ({minimum}~{length}자). 인식 영역과 맵 선택을 확인하세요.")
+            raise SiteError((f"Expected {minimum}–{length} characters. Check the screenshot and game selection." if ENGLISH else f"인증번호 길이가 맵의 입력 길이와 다릅니다 ({minimum}~{length}자). 인식 영역과 맵 선택을 확인하세요."))
         field.fill(auth)
         if field.input_value() != auth:
-            raise SiteError("사이트 입력값이 인식한 인증번호와 다릅니다. 제출하지 않았습니다.")
+            raise SiteError(tr("사이트 입력값이 인식한 인증번호와 다릅니다. 제출하지 않았습니다."))
         if cancelled():
-            raise SiteError("제출 전에 작업이 중단되었습니다.")
+            raise SiteError(tr("제출 전에 작업이 중단되었습니다."))
         button = form.locator('button[type="submit"]')
         if button.count() != 1:
-            raise SiteError("등록 버튼을 하나로 특정할 수 없습니다. 제출하지 않았습니다.")
+            raise SiteError(tr("등록 버튼을 하나로 특정할 수 없습니다. 제출하지 않았습니다."))
         # The observed Next.js form uses a server action. Wait for its actual POST;
         # a save code already rendered before the click is not evidence of success.
         with self.page.expect_response(lambda r: r.request.method == "POST" and urlsplit(r.url).hostname in {"www.scrmaps.com","scrmaps.com"} and urlsplit(r.url).path.rstrip("/") == "/" + project_slug(slug), timeout=25_000) as event:
             button.click()
         response = event.value
         if response.status >= 400:
-            raise SiteError(f"등록 응답 오류 (HTTP {response.status}). 반복 제출하지 말고 브라우저 결과를 확인하세요.")
+            raise SiteError((f"Submission error (HTTP {response.status}). Check the browser before retrying." if ENGLISH else f"등록 응답 오류 (HTTP {response.status}). 반복 제출하지 말고 브라우저 결과를 확인하세요."))
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             self.page.wait_for_timeout(200)
             if self.page.is_closed():
-                raise SiteError("브라우저가 닫혔습니다. 제출 결과를 확인한 뒤 재시도하세요.")
+                raise SiteError(tr("브라우저가 닫혔습니다. 제출 결과를 확인한 뒤 재시도하세요."))
             error = form.locator('p[class*="text-red"], [role="alert"]')
             if error.count() and error.first.is_visible():
                 raise SiteError(error.first.inner_text())
@@ -242,8 +243,8 @@ class Gateway:
             if len(codes) == 1:
                 return valid_save_code(codes[0],slug,auth)
             if len(codes) > 1:
-                raise SiteError("세이브 코드가 여러 개 발견되었습니다. 브라우저에서 확인하세요.")
-        raise SiteError("제출 후 세이브 코드를 확인하지 못했습니다. 브라우저 결과를 확인하세요. 자동 재제출은 하지 않습니다.")
+                raise SiteError(tr("세이브 코드가 여러 개 발견되었습니다. 브라우저에서 확인하세요."))
+        raise SiteError(tr("제출 후 세이브 코드를 확인하지 못했습니다. 브라우저 결과를 확인하세요. 자동 재제출은 하지 않습니다."))
 
     def close(self):
         try:

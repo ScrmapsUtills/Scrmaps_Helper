@@ -1,5 +1,6 @@
 """A real embedded Chromium browser. No external browser or debug socket."""
 from __future__ import annotations
+from language import tr
 import json
 import re
 import threading
@@ -59,7 +60,7 @@ class BrowserPage(QWebEnginePage):
 
     def createWindow(self,_kind):
         if self.panel.disposing:return None
-        view=self.panel.add_view('로그인')
+        view=self.panel.add_view(tr('로그인'))
         self.panel.tabs.setCurrentWidget(view)
         self.panel.reveal.emit()
         return view.page()
@@ -89,7 +90,7 @@ class BrowserPanel(QWidget):
         self.nav_started=False
         outer=QVBoxLayout(self)
         bar=QHBoxLayout()
-        for title,callback in [('뒤로',lambda:self.current().back()),('새로고침',lambda:self.current().reload()),('SCRMaps',lambda:self.main.load(QUrl(self.base))),('로그인',self.login)]:
+        for title,callback in [(tr('뒤로'),lambda:self.current().back()),(tr('새로고침'),lambda:self.current().reload()),('SCRMaps',lambda:self.main.load(QUrl(self.base))),(tr('로그인'),self.login)]:
             button=QPushButton(title);button.clicked.connect(callback);bar.addWidget(button)
         self.address=QLineEdit();self.address.setReadOnly(True);bar.addWidget(self.address,1)
         outer.addLayout(bar)
@@ -100,7 +101,7 @@ class BrowserPanel(QWidget):
         self.tabs.tabBar().setTabButton(0,QTabBar.ButtonPosition.LeftSide,None)
         self.main.loadFinished.connect(self.navigation_finished)
         self.main.loadStarted.connect(self.navigation_started)
-        hint=QLabel('이 창에서 SCRMaps·Battle.net에 로그인하세요. 로그인 완료 후 대기 중인 번호가 자동으로 처리됩니다.')
+        hint=QLabel(tr('이 창에서 SCRMaps·Battle.net에 로그인하세요. 로그인 완료 후 대기 중인 번호가 자동으로 처리됩니다.'))
         hint.setWordWrap(True);hint.setObjectName('hint');outer.addWidget(hint)
         self.timer=QTimer(self);self.timer.timeout.connect(self.poll);self.timer.start(1000)
         self.load_started=False
@@ -109,7 +110,7 @@ class BrowserPanel(QWidget):
 
     def download(self,request):
         if self.disposing:request.cancel();return
-        path,_=QFileDialog.getSaveFileName(self,'파일 저장',request.downloadFileName())
+        path,_=QFileDialog.getSaveFileName(self,tr('파일 저장'),request.downloadFileName())
         if not path:request.cancel();return
         from pathlib import Path
         target=Path(path);request.setDownloadDirectory(str(target.parent));request.setDownloadFileName(target.name);request.accept()
@@ -178,7 +179,7 @@ class BrowserPanel(QWidget):
         if call and not call.cancelled:
             # HTTP errors / network errors are preflight failures. No code click
             # has been issued at this point.
-            call.finish({'url':self.main.url().toString()},'' if ok else '사이트 페이지를 불러오지 못했어요. 내장 브라우저의 주소와 연결 상태를 확인해 주세요.')
+            call.finish({'url':self.main.url().toString()},'' if ok else tr('사이트 페이지를 불러오지 못했어요. 내장 브라우저의 주소와 연결 상태를 확인해 주세요.'))
 
     def close_tab(self,index):
         view=self.tabs.widget(index)
@@ -196,7 +197,7 @@ class BrowserPanel(QWidget):
     def stop_loading(self):
         self.timer.stop()
         call,self.nav_call=self.nav_call,None
-        if call:call.cancelled=True;call.finish(error='프로그램을 종료합니다.')
+        if call:call.cancelled=True;call.finish(error=tr('프로그램을 종료합니다.'))
         for i in range(self.tabs.count()):self.tabs.widget(i).stop()
 
     def dispose(self,on_finished=None):
@@ -249,13 +250,13 @@ class BrowserBridge(QObject):
     def call(self,action,payload=None,timeout=20):
         call=Call(action,payload or {},time.monotonic()+timeout)
         with self.lock:
-            if self.closed:raise RuntimeError('프로그램을 종료합니다.')
+            if self.closed:raise RuntimeError(tr('프로그램을 종료합니다.'))
             self.pending[id(call)]=call
             self.request.emit(call)
         try:
             if not call.event.wait(timeout):
                 call.cancelled=True
-                raise RuntimeError('내장 브라우저 응답 시간이 초과됐어요. 사이트 화면을 확인해 주세요.')
+                raise RuntimeError(tr('내장 브라우저 응답 시간이 초과됐어요. 사이트 화면을 확인해 주세요.'))
             if call.error:raise RuntimeError(call.error)
             return call.value
         finally:
@@ -265,30 +266,30 @@ class BrowserBridge(QObject):
         with self.lock:
             self.closed=True
             for call in self.pending.values():
-                call.cancelled=True;call.finish(error='프로그램을 종료합니다.')
+                call.cancelled=True;call.finish(error=tr('프로그램을 종료합니다.'))
 
     @Slot(object)
     def execute(self,call):
         if self.closed or call.cancelled or time.monotonic()>call.deadline:
-            call.finish(error='브라우저 작업이 만료됐어요.');return
+            call.finish(error=tr('브라우저 작업이 만료됐어요.'));return
         try:
             p=self.panel
             if call.action=='show':p.reveal.emit();call.finish(True)
             elif call.action=='navigate':
                 url=QUrl(call.payload['url'])
                 if url.scheme() not in {'https','http'} or url.host() not in p.allowed_hosts:
-                    raise ValueError('허용되지 않은 사이트 주소예요.')
-                if p.nav_call:p.nav_call.finish(error='이전 페이지 이동을 중단했어요.')
+                    raise ValueError(tr('허용되지 않은 사이트 주소예요.'))
+                if p.nav_call:p.nav_call.finish(error=tr('이전 페이지 이동을 중단했어요.'))
                 p.nav_call=call;p.nav_started=False;p.load_started=True;p.main.load(url)
             elif call.action=='prepare':
                 url=QUrl(call.payload['url'])
                 if url.scheme() not in {'https','http'} or url.host() not in p.allowed_hosts:
-                    raise ValueError('허용되지 않은 사이트 주소예요.')
+                    raise ValueError(tr('허용되지 않은 사이트 주소예요.'))
                 if not call.payload.get('force') and p.main.url().toString().rstrip('/')==url.toString().rstrip('/'):
                     call.finish({'reused':True});return
-                if p.nav_call:p.nav_call.finish(error='이전 페이지 이동을 중단했어요.');p.nav_call=None
+                if p.nav_call:p.nav_call.finish(error=tr('이전 페이지 이동을 중단했어요.'));p.nav_call=None
                 def begin(_value):
-                    if self.closed or p.disposing or call.cancelled:call.finish(error='프로그램을 종료합니다.');return
+                    if self.closed or p.disposing or call.cancelled:call.finish(error=tr('프로그램을 종료합니다.'));return
                     p.load_started=True;p.main.load(url);call.finish({'reused':False})
                 p.main.page().runJavaScript('window.__scrmapsLeavingDocument='+json.dumps(call.payload['marker']),0,begin)
             elif call.action=='evaluate':
@@ -297,5 +298,5 @@ class BrowserBridge(QObject):
                 p.main.page().runJavaScript(call.payload['script'],0,lambda result:call.finish(result))
             elif call.action=='arm':
                 p.watch.arm(call.payload['token'],call.payload['host'],call.payload['path']);call.finish(True)
-            else:raise ValueError('지원하지 않는 브라우저 작업이에요.')
+            else:raise ValueError(tr('지원하지 않는 브라우저 작업이에요.'))
         except Exception as exc:call.finish(error=str(exc))

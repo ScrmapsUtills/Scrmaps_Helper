@@ -1,6 +1,7 @@
 """Pure validation, durable history and new-file detection for SCRMaps Helper."""
 from __future__ import annotations
 
+from language import tr
 import hashlib
 import json
 import re
@@ -11,7 +12,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 BASE = "https://www.scrmaps.com"
-APP_VERSION = "1.5.5"
+APP_VERSION = "1.5.6"
 SAVE_RESULT_REVISION = 2
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".pcx", ".tga", ".webp"}
 CODE_RE = re.compile(r"[A-HJ-NP-Z2-9]{5,64}\Z")
@@ -26,23 +27,23 @@ def code_text(value: str) -> str:
 def valid_code(value: str) -> str:
     result = code_text(value)
     if not CODE_RE.fullmatch(result):
-        raise ValueError("코드는 영문 대문자와 2~9로 구성되어야 합니다. 0·1·I·O는 자동 교정하지 않습니다.")
+        raise ValueError(tr("코드는 영문 대문자와 2~9로 구성되어야 합니다. 0·1·I·O는 자동 교정하지 않습니다."))
     return result
 
 
 def valid_save_code(value: str, project="", auth="") -> str:
     """Validate result data separately from the OCR auth and map address."""
     if not isinstance(value,str):
-        raise ValueError("세이브 코드가 문자열이 아니에요.")
+        raise ValueError(tr("세이브 코드가 문자열이 아니에요."))
     raw = value.strip().upper()
     separators = r"[\s\-\u2010-\u2015\u2212]+"
     # Formatting is allowed only between actual code characters. A URL is
     # rejected before normalization, rather than stripped down to its letters.
     if not re.fullmatch(r"[A-HJ-NP-Z2-9]+(?:" + separators + r"[A-HJ-NP-Z2-9]+)*", raw):
-        raise ValueError("세이브 코드 본문을 읽지 못했어요. 코드의 영문·숫자와 구분자를 확인해 주세요.")
+        raise ValueError(tr("세이브 코드 본문을 읽지 못했어요. 코드의 영문·숫자와 구분자를 확인해 주세요."))
     result = valid_code(re.sub(separators, "", raw))
     if result in {re.sub(separators, "", code_text(project)), re.sub(separators, "", code_text(auth)), "SUBMIT", "CANCEL", "SHARE", "HTTPS", "SCRMAPS"}:
-        raise ValueError("웹주소·맵 이름·인증번호는 세이브 코드로 사용할 수 없어요. 사이트 결과를 다시 확인해 주세요.")
+        raise ValueError(tr("웹주소·맵 이름·인증번호는 세이브 코드로 사용할 수 없어요. 사이트 결과를 다시 확인해 주세요."))
     return result
 
 
@@ -63,12 +64,12 @@ def project_slug(value: str) -> str:
     if "://" in value:
         parsed = urlsplit(value)
         if parsed.scheme != "https" or parsed.hostname not in {"www.scrmaps.com", "scrmaps.com"} or parsed.port not in {None, 443} or parsed.username or parsed.password or ((parsed.query or parsed.fragment) and not (parsed.path.rstrip("/") == "/class-rpg" and ((parsed.query == "tab=code" and parsed.fragment in {"", "submit"}) or (parsed.query == "tab=stash" and not parsed.fragment)))):
-            raise ValueError("https://www.scrmaps.com/맵주소 형식으로 입력하세요.")
+            raise ValueError(tr("https://www.scrmaps.com/맵주소 형식으로 입력하세요."))
         value = parsed.path.strip("/")
     else:
         value = value.strip("/")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,99}", value) or value.lower() in RESERVED:
-        raise ValueError("맵 페이지 주소의 마지막 부분을 입력하세요. 예: theking")
+        raise ValueError(tr("맵 페이지 주소의 마지막 부분을 입력하세요. 예: theking"))
     return "class-rpg" if value.lower() == "cr2" else value.lower()
 
 
@@ -80,7 +81,7 @@ def submission_path(slug):
 def validate_roi(values) -> tuple[float, float, float, float]:
     x1, y1, x2, y2 = map(float, values)
     if not (0 <= x1 < x2 <= 1 and 0 <= y1 < y2 <= 1):
-        raise ValueError("인식 영역은 왼쪽·위·오른쪽·아래 순서이며 0~100% 범위여야 합니다.")
+        raise ValueError(tr("인식 영역은 왼쪽·위·오른쪽·아래 순서이며 0~100% 범위여야 합니다."))
     return x1, y1, x2, y2
 
 
@@ -106,7 +107,7 @@ class NewFiles:
 
     def _snapshot(self):
         if not self.folder.is_dir():
-            raise ValueError("스크린샷 폴더가 존재하지 않습니다.")
+            raise ValueError(tr("스크린샷 폴더가 존재하지 않습니다."))
         paths = self.folder.rglob("*") if self.recursive else self.folder.iterdir()
         out = {}
         for path in paths:
